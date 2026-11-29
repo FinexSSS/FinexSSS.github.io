@@ -32,39 +32,32 @@ export default function Home() {
           <p className="text-sm uppercase tracking-widest text-muted">
             Computer Science · BRAC University, Dhaka
           </p>
-          <h1 className="mt-5 max-w-3xl font-display text-5xl font-semibold leading-[1.05] tracking-tight sm:text-7xl">
-            I build software that is fast, careful, and fluent in <span className="text-accent">Bangla</span>.
+          <h1 className="mt-5 font-display text-6xl font-semibold tracking-tight sm:text-8xl">
+            Shahariar Akram
           </h1>
           <p className="mt-6 max-w-2xl text-lg text-muted">
-            I&apos;m Shahariar Akram, working towards full-stack engineering. I build web apps with React
-            and Next.js, systems tools in Rust, and language technology for the way people in Bangladesh
-            actually write.
+            I build full-stack web apps, systems tools in Rust, and language tools for Bangla.
           </p>
-          <div className="mt-10 flex flex-wrap gap-3">
-            <Link
-              href="/#work"
-              className="rounded-full bg-text px-5 py-2.5 text-sm font-medium text-bg transition-opacity hover:opacity-85"
-            >
-              See my work
-            </Link>
-            <a
-              href="https://github.com/FinexSSS"
-              className="rounded-full border border-border px-5 py-2.5 text-sm font-medium hover:border-accent"
-            >
-              GitHub
-            </a>
-            <a
-              href="https://www.linkedin.com/in/shahariarakram"
-              className="rounded-full border border-border px-5 py-2.5 text-sm font-medium hover:border-accent"
-            >
-              LinkedIn
-            </a>
-          </div>
+          <ul className="mt-8 flex gap-6 text-sm font-medium">
+            <li>
+              <a href="https://github.com/FinexSSS" className="underline decoration-accent underline-offset-4 hover:text-accent">
+                GitHub
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://www.linkedin.com/in/shahariarakram"
+                className="underline decoration-accent underline-offset-4 hover:text-accent"
+              >
+                LinkedIn
+              </a>
+            </li>
+          </ul>
         </div>
       </section>
 
       <section id="work" className="mx-auto max-w-5xl scroll-mt-8 px-6">
-        <h2 className="font-display text-3xl font-semibold tracking-tight">Selected work</h2>
+        <h2 className="font-display text-3xl font-semibold tracking-tight">Work</h2>
         <p className="mt-2 text-muted">Each one has a short case study: the problem, what I built, and the decisions that mattered.</p>
         <div className="mt-8 grid gap-5 md:grid-cols-2">
           {featured.map((project) => (
@@ -137,29 +130,6 @@ export default function Home() {
         </div>
       </section>
 
-      <section id="contact" className="mx-auto mt-24 max-w-5xl scroll-mt-8 px-6">
-        <div className="rounded-2xl border border-border bg-surface p-8 sm:p-12">
-          <h2 className="font-display text-3xl font-semibold tracking-tight">Let&apos;s talk</h2>
-          <p className="mt-3 max-w-xl text-muted">
-            I&apos;m looking for software engineering roles. The quickest way to reach me is LinkedIn; my
-            code is on GitHub.
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <a
-              href="https://www.linkedin.com/in/shahariarakram"
-              className="rounded-full bg-text px-5 py-2.5 text-sm font-medium text-bg transition-opacity hover:opacity-85"
-            >
-              Message me on LinkedIn
-            </a>
-            <a
-              href="https://github.com/FinexSSS"
-              className="rounded-full border border-border px-5 py-2.5 text-sm font-medium hover:border-accent"
-            >
-              github.com/FinexSSS
-            </a>
-          </div>
-        </div>
-      </section>
     </>
   );
 }

@@ -13,7 +13,7 @@ const bangla = Hind_Siliguri({
 });
 
 const description =
-  "Shahariar Akram: Computer Science student at BRAC University building full-stack web apps, fast systems tools in Rust, and language technology for Bangla.";
+  "Shahariar Akram, Computer Science student at BRAC University, Dhaka: full-stack web apps, systems tools in Rust, and language tools for Bangla.";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://finexsss.github.io"),
@@ -46,17 +46,22 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <Link href="/#about" className="hover:text-text">
               About
             </Link>
-            <Link href="/#contact" className="hover:text-text">
-              Contact
-            </Link>
           </nav>
         </header>
         <main id="main">{children}</main>
-        <footer className="mx-auto mt-24 max-w-5xl border-t border-border px-6 py-10 text-sm text-muted">
-          © 2026 Shahariar Akram · Built with Next.js, deployed on GitHub Pages ·{" "}
-          <a href="https://github.com/FinexSSS/FinexSSS.github.io" className="underline hover:text-text">
-            source
-          </a>
+        <footer className="mx-auto mt-24 flex max-w-5xl flex-wrap justify-between gap-4 border-t border-border px-6 py-10 text-sm text-muted">
+          <span>© 2026 Shahariar Akram</span>
+          <span className="flex gap-5">
+            <a href="https://github.com/FinexSSS" className="hover:text-text">
+              GitHub
+            </a>
+            <a href="https://www.linkedin.com/in/shahariarakram" className="hover:text-text">
+              LinkedIn
+            </a>
+            <a href="https://github.com/FinexSSS/FinexSSS.github.io" className="hover:text-text">
+              Site source
+            </a>
+          </span>
         </footer>
       </body>
     </html>
