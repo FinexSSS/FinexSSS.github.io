@@ -60,7 +60,10 @@ export const projects: Project[] = [
     kind: "Language tech",
     stack: ["TypeScript", "HarfBuzz (WebAssembly)", "React", "Vite", "Vitest"],
     metric: { value: "14", label: "Bangla fonts compared on the 335 conjuncts that occur in real text" },
-    links: [{ label: "Source", href: gh("jukto") }],
+    links: [
+      { label: "Live site", href: "https://finexsss.github.io/jukto/" },
+      { label: "Source", href: gh("jukto") },
+    ],
     problem:
       "A Bangla font can have every letter and still break conjuncts: the hasanta stays visible, or the letters sit side by side so ন্হ reads like নহ. Checking a font by eye means typing hundreds of conjuncts, and I found no tool that does it.",
     built: [
