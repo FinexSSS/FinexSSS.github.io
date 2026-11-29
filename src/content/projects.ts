@@ -52,6 +52,30 @@ export const projects: Project[] = [
     featured: true,
   },
   {
+    slug: "jukto",
+    name: "jukto",
+    nameBn: "যুক্ত",
+    tagline: "Checks which Bangla conjuncts a font renders, and compares the Bangla fonts people use.",
+    year: "2026",
+    kind: "Language tech",
+    stack: ["TypeScript", "HarfBuzz (WebAssembly)", "React", "Vite", "Vitest"],
+    metric: { value: "14", label: "Bangla fonts compared on the 335 conjuncts that occur in real text" },
+    links: [{ label: "Source", href: gh("jukto") }],
+    problem:
+      "A Bangla font can have every letter and still break conjuncts: the hasanta stays visible, or the letters sit side by side so ন্হ reads like নহ. Checking a font by eye means typing hundreds of conjuncts, and I found no tool that does it.",
+    built: [
+      "A checker that shapes each conjunct with HarfBuzz, the engine used by Chrome, Firefox and Android, and runs unchanged in Node and the browser.",
+      "A web app: drop a font to check it locally, with every conjunct drawn in that font and failures highlighted.",
+      "A leaderboard of every Google Fonts family with Bangla support plus Kalpurush, Siyam Rupali and Windows' Nirmala UI.",
+    ],
+    decisions: [
+      "Conjuncts come from real usage: every consonant cluster in wordfreq's 300,000 most frequent Bangla words, weighted by frequency.",
+      "Each detection rule came from inspecting real fonts: Hind Siliguri hides the hasanta inside dead-consonant glyphs (caught by comparing outlines), Baloo Da 2 falls back to half forms, Kalpurush draws ত্স as ৎস (correct).",
+      "Half forms are reported but not judged, because whether they read well depends on the font's design.",
+    ],
+    featured: true,
+  },
+  {
     slug: "hypercopy",
     name: "HyperCopy",
     tagline: "A fast file copier for Windows, written in Rust, built into Explorer's right-click menu.",
@@ -178,7 +202,7 @@ export const projects: Project[] = [
       "The Web Audio API splits the music into bass, mid and high bands that drive the visuals.",
     ],
     decisions: ["No tooltips: interactions are discovered, to keep the mood of the poem."],
-    featured: false,
+    featured: true,
   },
   {
     slug: "compiler-lab-guide",
