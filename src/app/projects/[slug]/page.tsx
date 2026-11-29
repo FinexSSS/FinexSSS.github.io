@@ -1,0 +1,118 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { bySlug, projects } from "@/content/projects";
+
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return projects.map((p) => ({ slug: p.slug }));
+}
+
+export async function generateMetadata({ params }: PageProps<"/projects/[slug]">): Promise<Metadata> {
+  const project = bySlug((await params).slug);
+  return project ? { title: project.name, description: project.tagline } : {};
+}
+
+export default async function ProjectPage({ params }: PageProps<"/projects/[slug]">) {
+  const project = bySlug((await params).slug);
+  if (!project) notFound();
+
+  const index = projects.indexOf(project);
+  const next = projects[(index + 1) % projects.length];
+
+  return (
+    <article className="mx-auto max-w-3xl px-6 pt-10">
+      <Link href="/#work" className="text-sm text-muted hover:text-text">
+        ← All work
+      </Link>
+
+      <p className="mt-10 text-xs uppercase tracking-widest text-muted">
+        {project.kind} · {project.year}
+      </p>
+      <h1 className="mt-3 font-display text-5xl font-semibold tracking-tight">
+        {project.name}
+        {project.nameBn && (
+          <span lang="bn" className="ml-3 font-bangla text-4xl font-normal text-accent">
+            {project.nameBn}
+          </span>
+        )}
+      </h1>
+      <p className="mt-4 text-xl text-muted">{project.tagline}</p>
+
+      {project.metric && (
+        <p className="mt-8 flex items-baseline gap-4 border-l-2 border-accent pl-5">
+          <span className="shrink-0 whitespace-nowrap font-mono text-4xl font-medium text-accent">
+            {project.metric.value}
+          </span>
+          <span className="text-muted">{project.metric.label}</span>
+        </p>
+      )}
+
+      {project.links.length > 0 && (
+        <div className="mt-8 flex flex-wrap gap-3">
+          {project.links.map((link, i) => (
+            <a
+              key={link.href}
+              href={link.href}
+              className={
+                i === 0
+                  ? "rounded-full bg-text px-5 py-2.5 text-sm font-medium text-bg transition-opacity hover:opacity-85"
+                  : "rounded-full border border-border px-5 py-2.5 text-sm font-medium hover:border-accent"
+              }
+            >
+              {link.label} ↗
+            </a>
+          ))}
+        </div>
+      )}
+
+      <ul className="mt-8 flex flex-wrap gap-2" aria-label="Built with">
+        {project.stack.map((tech) => (
+          <li key={tech} className="rounded-full border border-border px-3 py-1 text-sm text-muted">
+            {tech}
+          </li>
+        ))}
+      </ul>
+
+      <section className="mt-14">
+        <h2 className="font-display text-2xl font-semibold">The problem</h2>
+        <p className="mt-3 leading-relaxed text-muted">{project.problem}</p>
+      </section>
+
+      <section className="mt-10">
+        <h2 className="font-display text-2xl font-semibold">What I built</h2>
+        <ul className="mt-3 list-disc space-y-2 pl-5 leading-relaxed text-muted marker:text-accent">
+          {project.built.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </section>
+
+      {project.decisions.length > 0 && (
+        <section className="mt-10">
+          <h2 className="font-display text-2xl font-semibold">Decisions worth mentioning</h2>
+          <ul className="mt-3 list-disc space-y-2 pl-5 leading-relaxed text-muted marker:text-accent">
+            {project.decisions.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <Link
+        href={`/projects/${next.slug}/`}
+        className="mt-16 flex items-center justify-between rounded-2xl border border-border bg-surface p-6 hover:border-accent"
+      >
+        <span>
+          <span className="block text-xs uppercase tracking-widest text-muted">Next project</span>
+          <span className="mt-1 block font-display text-xl font-semibold">{next.name}</span>
+        </span>
+        <span aria-hidden="true" className="text-2xl text-accent">
+          →
+        </span>
+      </Link>
+    </article>
+  );
+}

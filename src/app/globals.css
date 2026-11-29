@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #faf7f0;
+  --surface: #ffffff;
+  --text: #1d1b16;
+  --muted: #6b6457;
+  --border: #e7dfcf;
+  --accent: #a86f00;
+  --accent-soft: #fdecc8;
+  --green: #006a4e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e0d0b;
+    --surface: #17150f;
+    --text: #f2ede3;
+    --muted: #a39b8c;
+    --border: #2b2820;
+    --accent: #f0b429;
+    --accent-soft: #3d2e10;
+    --green: #6fd3b0;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-green: var(--green);
+  --font-sans: var(--font-inter), var(--font-bangla), system-ui, sans-serif;
+  --font-display: var(--font-fraunces), Georgia, serif;
+  --font-mono: var(--font-mono-face), ui-monospace, monospace;
+  --font-bangla: var(--font-bangla-face), sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
