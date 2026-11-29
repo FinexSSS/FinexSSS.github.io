@@ -150,7 +150,7 @@ export const projects: Project[] = [
   {
     slug: "startsmart",
     name: "StartSmart",
-    tagline: "A startup feasibility and resource-planning platform with 20 modules, built as a team project.",
+    tagline: "A startup feasibility and resource-planning platform with 20 modules.",
     year: "2026",
     kind: "Full stack",
     stack: ["React", "TypeScript", "Supabase", "Tailwind CSS", "shadcn/ui", "Recharts", "React Three Fiber"],
