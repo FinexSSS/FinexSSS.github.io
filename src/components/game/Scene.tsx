@@ -140,52 +140,100 @@ function TexturedGround() {
   return <Ground roadTex={roadTex} walkTex={walkTex} />;
 }
 
-/** Street lamps along the outside of the ring: poles, heads and their glow, all instanced. */
-function Lamps() {
+/** Dhaka street lights along the outside of the ring: a tall pole, an arm out over the road, a
+ * lamp head with a glowing lens, light falling on the road below and, where it is affordable, a
+ * faint cone of light in the night air. Every part is one instanced mesh. */
+function Lamps({ beams }: { beams: boolean }) {
   const spots = LAMP_SPOTS;
   const poles = useRef<THREE.InstancedMesh>(null);
+  const arms = useRef<THREE.InstancedMesh>(null);
   const heads = useRef<THREE.InstancedMesh>(null);
+  const lenses = useRef<THREE.InstancedMesh>(null);
   const pools = useRef<THREE.InstancedMesh>(null);
+  const cones = useRef<THREE.InstancedMesh>(null);
   const glow = useMemo(() => glowTexture("#ffcf8a"), []);
   const pool = useMemo(() => glowTexture("#ffbf6e"), []);
-  const glowPositions = useMemo(() => new Float32Array(spots.flatMap((s) => [s.x, 6.1, s.z])), [spots]);
+  const beam = useMemo(() => beamTexture(), []);
+  // Where each lamp's light comes from: the end of its arm, over the road.
+  const heads3 = useMemo(() => spots.map((s) => ({ x: s.x - s.nx * 2.05, z: s.z - s.nz * 2.05 })), [spots]);
+  const glowPositions = useMemo(() => new Float32Array(heads3.flatMap((h) => [h.x, 7.6, h.z])), [heads3]);
   useLayoutEffect(() => {
     const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const turn = new THREE.Quaternion();
+    const one = new THREE.Vector3(1, 1, 1);
+    const p = new THREE.Vector3();
+    const lie = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2);
+    const down = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
+    const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
     spots.forEach((s, i) => {
-      m.makeTranslation(s.x, 3, s.z);
-      poles.current?.setMatrixAt(i, m);
-      m.makeTranslation(s.x, 6.1, s.z);
-      heads.current?.setMatrixAt(i, m);
-      m.makeRotationX(-Math.PI / 2).setPosition(s.x, 0.03, s.z);
-      pools.current?.setMatrixAt(i, m);
+      // Local +x points from the pole out over the road.
+      turn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(s.nz, -s.nx));
+      const out = (d: number, y: number) => p.set(s.x - s.nx * d, y, s.z - s.nz * d);
+      poles.current?.setMatrixAt(i, m.compose(out(0, 4), turn, one));
+      arms.current?.setMatrixAt(i, m.compose(out(1.0, 7.85), q.copy(turn).multiply(lie), one));
+      heads.current?.setMatrixAt(i, m.compose(out(2.05, 7.78), turn, one));
+      lenses.current?.setMatrixAt(i, m.compose(out(2.05, 7.69), q.copy(turn).multiply(down), one));
+      pools.current?.setMatrixAt(i, m.compose(out(2.6, 0.03), flat, one));
+      cones.current?.setMatrixAt(i, m.compose(out(2.2, 3.8), turn, one));
     });
-    if (poles.current) poles.current.instanceMatrix.needsUpdate = true;
-    if (heads.current) heads.current.instanceMatrix.needsUpdate = true;
-    if (pools.current) pools.current.instanceMatrix.needsUpdate = true;
+    for (const r of [poles, arms, heads, lenses, pools, cones]) if (r.current) r.current.instanceMatrix.needsUpdate = true;
   }, [spots]);
   return (
     <group>
       <instancedMesh ref={poles} args={[undefined, undefined, spots.length]}>
-        <cylinderGeometry args={[0.08, 0.12, 6, 6]} />
-        <meshStandardMaterial color="#2b2f36" />
+        <cylinderGeometry args={[0.07, 0.13, 8, 8]} />
+        <meshStandardMaterial color="#6c6f73" roughness={0.7} metalness={0.3} />
+      </instancedMesh>
+      <instancedMesh ref={arms} args={[undefined, undefined, spots.length]}>
+        <cylinderGeometry args={[0.04, 0.05, 2.1, 6]} />
+        <meshStandardMaterial color="#6c6f73" roughness={0.7} metalness={0.3} />
       </instancedMesh>
       <instancedMesh ref={heads} args={[undefined, undefined, spots.length]}>
-        <sphereGeometry args={[0.28, 10, 8]} />
-        <meshBasicMaterial color={[3.2, 2.5, 1.5]} toneMapped={false} />
+        <boxGeometry args={[0.75, 0.16, 0.34]} />
+        <meshStandardMaterial color="#3a3d42" roughness={0.6} metalness={0.4} />
+      </instancedMesh>
+      <instancedMesh ref={lenses} args={[undefined, undefined, spots.length]}>
+        <planeGeometry args={[0.62, 0.26]} />
+        <meshBasicMaterial color={[3.4, 2.6, 1.5]} toneMapped={false} />
       </instancedMesh>
       <points>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[glowPositions, 3]} />
         </bufferGeometry>
-        <pointsMaterial map={glow} size={5} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+        <pointsMaterial map={glow} size={4.2} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
       </points>
-      {/* The pools of light under the lamps: one instanced mesh, one draw call. */}
+      {/* The pools of light on the road under the lamp heads. */}
       <instancedMesh ref={pools} args={[undefined, undefined, spots.length]} renderOrder={1}>
-        <planeGeometry args={[11, 11]} />
-        <meshBasicMaterial map={pool} transparent opacity={0.22} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+        <planeGeometry args={[13, 13]} />
+        <meshBasicMaterial map={pool} transparent opacity={0.26} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </instancedMesh>
+      {beams && (
+        <instancedMesh ref={cones} args={[undefined, undefined, spots.length]} renderOrder={2}>
+          <cylinderGeometry args={[0.3, 3.2, 7.6, 20, 1, true]} />
+          <meshBasicMaterial map={beam} color="#ffd59a" transparent opacity={0.07} depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} />
+        </instancedMesh>
+      )}
     </group>
   );
+}
+
+/** Light in the air: strong at the top of the cone, fading toward the ground. */
+function beamTexture() {
+  const c = document.createElement("canvas");
+  c.width = 8;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    const g = ctx.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(1, "rgba(255,255,255,0.05)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 8, 128);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 /** Trees round the park, instanced. */
@@ -692,7 +740,7 @@ export default function Scene({ events, wide, onLoaded }: { events: SceneEvents;
       <Suspense fallback={<Ground />}>
         <TexturedGround />
       </Suspense>
-      <Lamps />
+      <Lamps beams={set.lights} />
       <Trees />
       <Skyline />
       {PLACES.map((p, i) => (

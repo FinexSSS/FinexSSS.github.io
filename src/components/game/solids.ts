@@ -9,26 +9,44 @@ import { type Place, PLACES, POND, RING, ringPath, STALL_SEATS } from "./world";
 
 export type Solid = { x: number; z: number; r: number } | { x: number; z: number; hw: number; hd: number; rot: number };
 
-/** Points beside the road, `offset` metres out from its centre line, every `step` metres, with the outward normal. */
-export function roadside(step: number, offset: number) {
-  const path = ringPath(step);
-  return path.map((p, i) => {
-    const a = path[(i - 1 + path.length) % path.length];
-    const b = path[(i + 1) % path.length];
+/** Points beside the road, `offset` metres out from its centre line, evenly spaced about every
+ * `step` metres along the road and starting `phase` metres in, with the outward normal. */
+export function roadside(step: number, offset: number, phase = 0) {
+  const fine = ringPath(1);
+  const cum = [0];
+  for (let i = 1; i <= fine.length; i++) {
+    const a = fine[i - 1];
+    const b = fine[i % fine.length];
+    cum.push(cum[i - 1] + Math.hypot(b.x - a.x, b.z - a.z));
+  }
+  const total = cum[fine.length];
+  const n = Math.max(1, Math.round(total / step));
+  const out: { x: number; z: number; nx: number; nz: number }[] = [];
+  for (let k = 0; k < n; k++) {
+    const d = (phase + (k * total) / n) % total;
+    let i = 0;
+    while (cum[i + 1] <= d) i++;
+    const a = fine[i];
+    const b = fine[(i + 1) % fine.length];
+    const t = (d - cum[i]) / (cum[i + 1] - cum[i] || 1);
+    const x = a.x + (b.x - a.x) * t;
+    const z = a.z + (b.z - a.z) * t;
     let nx = b.z - a.z;
     let nz = -(b.x - a.x);
     const l = Math.hypot(nx, nz) || 1;
     nx /= l;
     nz /= l;
-    if (nx * p.x + nz * p.z < 0) {
+    if (nx * x + nz * z < 0) {
       nx = -nx;
       nz = -nz;
     }
-    return { x: p.x + nx * offset, z: p.z + nz * offset, nx, nz };
-  });
+    out.push({ x: x + nx * offset, z: z + nz * offset, nx, nz });
+  }
+  return out;
 }
 
-export const LAMP_SPOTS = roadside(16, RING.width / 2 + 1.8);
+/** Street lamps: one every 30 m, halfway between the electric poles. */
+export const LAMP_SPOTS = roadside(30, RING.width / 2 + 1.6, 15);
 export const poleSpots = (every = 30) => roadside(every, RING.width / 2 + 3.4);
 
 /** Trees round the park, avoiding the pond, the big tree and the paths. */
