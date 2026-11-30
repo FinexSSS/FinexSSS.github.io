@@ -7,13 +7,14 @@ import { Suspense, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { horn } from "./audio";
-import { FirstModelsLoaded, FLEET, KIND_SIZE, NightReflections, PolesAndWires, VehicleBody } from "./Models";
+import { FirstModelsLoaded, FLEET, KIND_SIZE, moonlitReflections, NightReflections, PolesAndWires, VehicleBody } from "./Models";
 import { PassengerFigure, TripDirector, type TripEvents } from "./Passenger";
 import { LightPool, PlaceView } from "./Places";
-import { getTier, initialTier, SETTINGS, stepDown, type Tier, useTier } from "./quality";
+import { getTier, initialTier, settingsFor, stepDown, type Tier, useTier } from "./quality";
 import Rain from "./Rain";
 import Rickshaw from "./Rickshaw";
 import { LAMP_SPOTS, pushOut, SOLIDS, TREE_SPOTS } from "./solids";
+import { type Surface, useSurface } from "./Surfaces";
 import { catchFirefly, getUi, input, markFound, photo, rider, setUi, unlock } from "./state";
 import { facadeGlowTexture, facadeTexture, glowTexture, seeded } from "./textures";
 import { BOUNDS, FIREFLIES, PLACES, POND, RING, ringPath } from "./world";
@@ -36,8 +37,9 @@ function roundedRect(halfX: number, halfZ: number, r: number) {
 }
 
 
-/** Road, footpath and park. The road darkens and shines when it rains. */
-function Ground() {
+/** Road, footpath and park, with real cracked asphalt and dirty concrete once they load. The road
+ * darkens and shines when it rains. */
+function Ground({ roadTex, walkTex }: { roadTex?: Surface; walkTex?: Surface }) {
   const { halfX, halfZ, radius, width } = RING;
   const road = useMemo(() => {
     const outer = roundedRect(halfX + width / 2, halfZ + width / 2, radius + width / 2);
@@ -73,13 +75,13 @@ function Ground() {
     wet.current += ((getUi().rain ? 1 : 0) - wet.current) * Math.min(1, dt * 0.35);
     const w = wet.current;
     if (roadMat.current) {
-      roadMat.current.roughness = 0.75 - 0.55 * w;
+      roadMat.current.roughness = (roadTex?.rough ? 1 : 0.75) - (roadTex?.rough ? 0.62 : 0.55) * w;
       roadMat.current.metalness = 0.15 + 0.4 * w;
-      roadMat.current.color.lerpColors(DRY_ROAD, WET_ROAD, w);
+      roadMat.current.color.lerpColors(roadTex ? DRY_ROAD_TEX : DRY_ROAD, roadTex ? WET_ROAD_TEX : WET_ROAD, w);
     }
     if (walkMat.current) {
       walkMat.current.roughness = 1 - 0.5 * w;
-      walkMat.current.color.lerpColors(DRY_WALK, WET_WALK, w);
+      walkMat.current.color.lerpColors(walkTex ? DRY_WALK_TEX : DRY_WALK, walkTex ? WET_WALK_TEX : WET_WALK, w);
     }
   });
   return (
@@ -89,10 +91,25 @@ function Ground() {
         <meshStandardMaterial color="#0c1016" roughness={1} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} geometry={walk}>
-        <meshStandardMaterial ref={walkMat} color={DRY_WALK} roughness={1} />
+        <meshStandardMaterial
+          ref={walkMat}
+          color={walkTex ? DRY_WALK_TEX : DRY_WALK}
+          map={walkTex?.color ?? null}
+          normalMap={walkTex?.normal ?? null}
+          roughnessMap={walkTex?.rough ?? null}
+          roughness={1}
+        />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]} geometry={road}>
-        <meshStandardMaterial ref={roadMat} color={DRY_ROAD} roughness={0.75} metalness={0.15} />
+        <meshStandardMaterial
+          ref={roadMat}
+          color={roadTex ? DRY_ROAD_TEX : DRY_ROAD}
+          map={roadTex?.color ?? null}
+          normalMap={roadTex?.normal ?? null}
+          roughnessMap={roadTex?.rough ?? null}
+          roughness={roadTex?.rough ? 1 : 0.75}
+          metalness={0.15}
+        />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]} geometry={park}>
         <meshStandardMaterial color="#0f2418" roughness={1} />
@@ -107,16 +124,30 @@ function Ground() {
 }
 
 const DRY_ROAD = new THREE.Color("#1a1d23");
+// With a real texture the colour only tints it: the asphalt photo already carries its own grey.
+const DRY_ROAD_TEX = new THREE.Color("#8d8f94");
+const WET_ROAD_TEX = new THREE.Color("#55585e");
+const DRY_WALK_TEX = new THREE.Color("#a39f9a");
+const WET_WALK_TEX = new THREE.Color("#6c6965");
 const WET_ROAD = new THREE.Color("#0f1115");
 const DRY_WALK = new THREE.Color("#1c2029");
 const WET_WALK = new THREE.Color("#14171d");
+
+/** The ground with its real surfaces: asphalt one tile per 5 m, concrete one per 3 m. */
+function TexturedGround() {
+  const roadTex = useSurface("road_damaged", [0.2, 0.2]);
+  const walkTex = useSurface("dirty_concrete", [0.33, 0.33]);
+  return <Ground roadTex={roadTex} walkTex={walkTex} />;
+}
 
 /** Street lamps along the outside of the ring: poles, heads and their glow, all instanced. */
 function Lamps() {
   const spots = LAMP_SPOTS;
   const poles = useRef<THREE.InstancedMesh>(null);
   const heads = useRef<THREE.InstancedMesh>(null);
+  const pools = useRef<THREE.InstancedMesh>(null);
   const glow = useMemo(() => glowTexture("#ffcf8a"), []);
+  const pool = useMemo(() => glowTexture("#ffbf6e"), []);
   const glowPositions = useMemo(() => new Float32Array(spots.flatMap((s) => [s.x, 6.1, s.z])), [spots]);
   useLayoutEffect(() => {
     const m = new THREE.Matrix4();
@@ -125,9 +156,12 @@ function Lamps() {
       poles.current?.setMatrixAt(i, m);
       m.makeTranslation(s.x, 6.1, s.z);
       heads.current?.setMatrixAt(i, m);
+      m.makeRotationX(-Math.PI / 2).setPosition(s.x, 0.03, s.z);
+      pools.current?.setMatrixAt(i, m);
     });
     if (poles.current) poles.current.instanceMatrix.needsUpdate = true;
     if (heads.current) heads.current.instanceMatrix.needsUpdate = true;
+    if (pools.current) pools.current.instanceMatrix.needsUpdate = true;
   }, [spots]);
   return (
     <group>
@@ -145,9 +179,11 @@ function Lamps() {
         </bufferGeometry>
         <pointsMaterial map={glow} size={5} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
       </points>
-      {spots.map((s, i) => (
-        <LightPool key={i} x={s.x} z={s.z} size={11} colour="#ffbf6e" opacity={0.22} />
-      ))}
+      {/* The pools of light under the lamps: one instanced mesh, one draw call. */}
+      <instancedMesh ref={pools} args={[undefined, undefined, spots.length]} renderOrder={1}>
+        <planeGeometry args={[11, 11]} />
+        <meshBasicMaterial map={pool} transparent opacity={0.22} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </instancedMesh>
     </group>
   );
 }
@@ -433,7 +469,7 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
  * (soft shadow where things meet) on strong ones, bloom on most, nothing extra on weak ones. */
 function Effects() {
   const tier = useTier();
-  const s = SETTINGS[tier];
+  const s = settingsFor(tier);
   if (!s.bloom) return null;
   if (s.ao) {
     return (
@@ -454,11 +490,11 @@ function Effects() {
   );
 }
 
-/** If the frame rate stays low, draw less: fewer effects and fewer pixels. Never steps back up,
- * so the picture does not flicker between settings. */
+/** Hold the frame rate: every second, draw fewer pixels if it is low, a few more if there is room
+ * (slowly, so the picture does not pulse). If the lowest resolution is still too slow, drop a tier. */
 function PerfWatch() {
   const setDpr = useThree((st) => st.setDpr);
-  const acc = useRef({ frames: 0, time: 0, warm: 0, slow: 0 });
+  const acc = useRef({ frames: 0, time: 0, warm: 0, good: 0, scale: 1 });
   useFrame((_, dt) => {
     const a = acc.current;
     if (dt > 0.25) {
@@ -468,23 +504,26 @@ function PerfWatch() {
       return;
     }
     a.warm += dt;
-    if (a.warm < 5) return;
+    if (a.warm < 3) return;
     a.frames += 1;
     a.time += dt;
-    if (a.time < 2) return;
+    if (a.time < 1) return;
     const fps = a.frames / a.time;
     a.frames = 0;
     a.time = 0;
-    if (fps >= 42) {
-      a.slow = 0;
-      return;
+    const max = Math.min(window.devicePixelRatio, settingsFor(getTier()).dpr);
+    if (fps < 50) {
+      a.good = 0;
+      if (a.scale > 0.7) a.scale = Math.max(0.7, a.scale - (fps < 35 ? 0.15 : 0.08));
+      else if (fps < 40 && stepDown()) {
+        a.scale = 1;
+        a.warm = 0;
+      }
+    } else if (fps > 57) {
+      a.good += 1;
+      if (a.good >= 3 && a.scale < 1) a.scale = Math.min(1, a.scale + 0.05);
     }
-    a.slow += 1;
-    if (a.slow >= 2 && stepDown()) {
-      setDpr(Math.min(window.devicePixelRatio, SETTINGS[getTier()].dpr));
-      a.slow = 0;
-      a.warm = 0;
-    }
+    setDpr(Math.max(0.6, max * a.scale));
   });
   return null;
 }
@@ -642,27 +681,30 @@ export function routeTo(slug: string) {
 
 export default function Scene({ events, wide, onLoaded }: { events: SceneEvents; wide: boolean; onLoaded: () => void }) {
   const start = initialTier();
+  const set = settingsFor(start);
   const fleet = useMemo(() => fleetFor(start), [start]);
   return (
     <Canvas
       camera={{ fov: wide ? 55 : 62, near: 0.5, far: 700, position: [rider.x - 10, 26, rider.z] }}
-      dpr={[1, SETTINGS[start].dpr]}
+      dpr={Math.min(typeof window === "undefined" ? 1 : window.devicePixelRatio, set.dpr)}
       gl={{ antialias: false, stencil: false, powerPreference: "high-performance" }}
       aria-hidden="true"
-      onCreated={({ gl }) => {
-        // Development aid (see Game.tsx): renderer stats for screenshot scripts.
+      onCreated={({ gl, camera, scene }) => {
+        // Development aid (see Game.tsx): renderer, camera and scene for screenshot scripts.
         const w = window as unknown as { __photo?: Record<string, unknown> };
-        if (w.__photo) w.__photo.gl = gl;
+        if (w.__photo) Object.assign(w.__photo, { gl, camera, scene });
       }}
     >
       <color attach="background" args={["#060a15"]} />
       <fog attach="fog" args={["#0a1020", 45, 230]} />
-      <hemisphereLight args={["#4a63a8", "#161b24", 0.85]} />
+      <hemisphereLight args={["#4a63a8", "#161b24", set.lights ? 0.85 : 1.05]} />
       <ambientLight intensity={0.18} />
-      <NightReflections intensity={0.9} />
+      <NightReflections intensity={0.9} sky={moonlitReflections()} />
       <directionalLight position={[140, 110, -230]} intensity={0.55} color="#a9bcff" />
       <Sky />
-      <Ground />
+      <Suspense fallback={<Ground />}>
+        <TexturedGround />
+      </Suspense>
       <Lamps />
       <Trees />
       <Skyline />
@@ -674,13 +716,13 @@ export default function Scene({ events, wide, onLoaded }: { events: SceneEvents;
       </Suspense>
       <Fireflies events={events} />
       <Traffic fleet={fleet} />
-      <RideLight />
+      {set.lights && <RideLight />}
       <Rickshaw />
       <Suspense fallback={null}>
         <PassengerFigure />
       </Suspense>
       <TripDirector events={events} />
-      <Rain drops={SETTINGS[start].rain} />
+      <Rain drops={set.rain} />
       <Weather />
       <Controller events={events} wide={wide} />
       <Effects />

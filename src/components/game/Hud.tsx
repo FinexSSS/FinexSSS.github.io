@@ -11,7 +11,8 @@ import { routeTo } from "./Scene";
 import { getUi, input, rider, setUi, unlock, useUi } from "./state";
 import { BOUNDS, FIREFLIES, PLACES, POND, RING } from "./world";
 
-const glass = "border border-white/10 bg-[#0b1020]/80 backdrop-blur-md shadow-[0_8px_40px_rgba(0,0,0,0.45)]";
+// Solid, not frosted: a backdrop blur over the moving street costs a full-screen blur every frame.
+const glass = "border border-white/10 bg-[#0b1020]/[0.88] shadow-[0_8px_30px_rgba(0,0,0,0.4)]";
 
 export function ringBell() {
   wakeAudio();
@@ -66,7 +67,14 @@ function Minimap({ compact }: { compact: boolean }) {
 
   useEffect(() => {
     let frame = 0;
+    let tick = 0;
     const draw = () => {
+      // A third of the frames is plenty for a map this small.
+      tick = (tick + 1) % 3;
+      if (tick !== 0) {
+        frame = requestAnimationFrame(draw);
+        return;
+      }
       const c = ref.current;
       const ctx = c?.getContext("2d");
       if (c && ctx) {
@@ -303,7 +311,7 @@ function TripBanner() {
   const trip = ui.trip;
   if (ui.paid) {
     return (
-      <div className="pointer-events-none absolute inset-x-0 top-24 z-30 flex justify-center px-4 sm:top-6" role="status">
+      <div className="pointer-events-none absolute inset-x-0 top-[11.5rem] z-30 flex justify-center px-4 sm:top-6" role="status">
         <p className={`${glass} rounded-full px-5 py-2 font-mono text-[15px] font-semibold text-[#ffcf6e]`}>
           +৳{ui.paid} <span className="font-normal text-[#d9d2c3]">· ধন্যবাদ, thank you</span>
         </p>
@@ -314,7 +322,7 @@ function TripBanner() {
   const project = bySlug(trip.to);
   if (!project) return null;
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-24 z-30 flex justify-center px-4 sm:top-6" role="status">
+    <div className="pointer-events-none absolute inset-x-0 top-[11.5rem] z-30 flex justify-center px-4 sm:top-6" role="status">
       {trip.phase === "waiting" ? (
         <p className={`${glass} max-w-md rounded-full px-5 py-2 text-center text-[13px] text-[#d9d2c3]`}>
           <span className="text-[#ffcf6e]">●</span> Someone is waving for a rickshaw. Stop beside them: they are gold on the map.
@@ -338,7 +346,7 @@ function Toast() {
   const ui = useUi();
   if (!ui.toast) return null;
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-24 z-40 flex justify-center px-4 sm:top-5" role="status">
+    <div className="pointer-events-none absolute inset-x-0 top-[11.5rem] z-40 flex justify-center px-4 sm:top-5" role="status">
       <div className={`${glass} max-w-sm rounded-xl border-[#ffcf6e]/40 px-5 py-3 text-center text-[#f3ead7]`}>
         <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#ffcf6e]">Achievement</p>
         <p className="mt-1 text-[15px] font-semibold">{ui.toast.title}</p>

@@ -5,7 +5,7 @@
  */
 
 import { seeded } from "./textures";
-import { type Place, PLACES, POND, RING, ringPath } from "./world";
+import { type Place, PLACES, POND, RING, ringPath, STALL_SEATS } from "./world";
 
 export type Solid = { x: number; z: number; r: number } | { x: number; z: number; hw: number; hd: number; rot: number };
 
@@ -66,17 +66,31 @@ function propsOf(p: Place): Solid[] {
   const front = p.d / 2;
   switch (p.kind) {
     case "stall":
-      return [localBox(p, 0, 3.6, p.w * 0.7, 1.6), localCircle(p, -2.5, 3.6, 1.15), localBox(p, p.w * 0.42, 5.4, 0.8, 2.0, -1.25)];
+      return [
+        localBox(p, 0, front + 1.4, p.w * 0.7, 1.6),
+        localCircle(p, -2.5, front + 1.4, 1.15),
+        localBox(p, p.w * 0.42, front + 3.4, 0.8, 2.0, -1.25),
+        ...STALL_SEATS.map((c) => localCircle(p, c.x, front + c.z, 0.42)),
+        localCircle(p, -p.w * 0.35 - 0.55, front + 1.2, 0.3),
+      ];
+    case "repair":
+      return [localCircle(p, -6, front + 1.6, 0.42), localCircle(p, -4.9, front + 2.3, 0.35)];
     case "painter":
       return [localCircle(p, 5.5, front + 2.2, 0.9), localCircle(p, 8, front + 2.2, 0.9)];
     case "depot":
       return [localBox(p, 0, front + 2.2, p.w * 0.8 + 1, 1.5)];
     case "garage":
-      return [localBox(p, -5, front + 3.4, 2.0, 4.7, 0.15), localBox(p, 1.5, front + 3.6, 2.1, 4.8, -0.1)];
+      return [
+        localBox(p, -5, front + 3.4, 2.0, 4.7, 0.15),
+        localBox(p, 1.5, front + 3.6, 2.1, 4.8, -0.1),
+        localCircle(p, 7.2, front + 2, 0.4),
+        localCircle(p, 8.4, front + 0.35, 0.35),
+      ];
     case "archive":
-      return [-5, -2.6, 2.6, 5].map((x) => localCircle(p, x, front + 2.4, 0.95));
+      return [...[-5, -2.6, 2.6, 5].map((x) => localCircle(p, x, front + 2.4, 0.95)), localCircle(p, 7.2, front + 2.2, 0.42)];
     case "school":
-      return [localBox(p, 5, front + 2.4, 4.6, 0.4, -0.2)];
+      // The board, then the two chairs in front of it (in the board's turned frame).
+      return [localBox(p, 5, front + 2.4, 4.6, 0.4, -0.2), localCircle(p, 3.7, front + 4.28, 0.42), localCircle(p, 5.44, front + 4.74, 0.42)];
     case "stage":
       return [localBox(p, 0, front + 1, 10, 4)];
     default:

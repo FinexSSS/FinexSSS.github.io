@@ -114,13 +114,25 @@ export function seeded(seed: number) {
   };
 }
 
-/** A facade: wall colour with a grid of windows, some lit warm, some dark. */
-export function facadeTexture(wall: string, seed: number, cols = 6, rows = 4, lit = 0.55) {
+/** A facade: a grid of windows, some lit warm, some dark, each with a grille and a sill, on a plain
+ * wall colour, or on real plaster (`plaster`, tiled `tiles` times across) tinted by that colour. */
+export function facadeTexture(wall: string, seed: number, cols = 6, rows = 4, lit = 0.55, plaster?: CanvasImageSource, tiles = 2) {
   const w = 512;
   const h = 512;
   const { c, ctx } = canvas(w, h);
   ctx.fillStyle = wall;
   ctx.fillRect(0, 0, w, h);
+  if (plaster) {
+    const t = w / tiles;
+    for (let y = 0; y < h; y += t) for (let x = 0; x < w; x += t) ctx.drawImage(plaster, x, y, t, t);
+    // Tint the plaster with the building's colour, a little lighter so the texture still shows.
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = wall;
+    ctx.globalAlpha = 0.82;
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
   const rand = seeded(seed);
   const cw = w / cols;
   const rh = h / rows;
@@ -132,10 +144,12 @@ export function facadeTexture(wall: string, seed: number, cols = 6, rows = 4, li
       const x = k * cw + cw * 0.22;
       const y = r * rh + rh * 0.2;
       ctx.fillRect(x, y, cw * 0.56, rh * 0.55);
-      if (on) {
-        ctx.fillStyle = "rgba(0,0,0,0.25)";
-        ctx.fillRect(x + cw * 0.27, y, cw * 0.03, rh * 0.55);
-      }
+      // An iron grille over the window, as on nearly every Dhaka window, and a sill below.
+      ctx.fillStyle = on ? "rgba(20,16,10,0.55)" : "rgba(120,125,135,0.35)";
+      for (let b = 1; b < 5; b++) ctx.fillRect(x + (cw * 0.56 * b) / 5 - 1, y, 2, rh * 0.55);
+      ctx.fillRect(x, y + rh * 0.27, cw * 0.56, 2);
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.fillRect(x - cw * 0.03, y + rh * 0.55, cw * 0.62, Math.max(3, rh * 0.04));
     }
   }
   return finish(c);
@@ -225,8 +239,12 @@ export function checksTexture() {
   return finish(c, [3, 3]);
 }
 
-/** A soft round glow for lamps, fireflies and light pools on the road. */
+const glows = new Map<string, THREE.CanvasTexture>();
+
+/** A soft round glow for lamps, fireflies and light pools on the road. Shared per colour. */
 export function glowTexture(colour = "#ffd28a") {
+  const cached = glows.get(colour);
+  if (cached) return cached;
   const { c, ctx } = canvas(128, 128);
   const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
   g.addColorStop(0, colour);
@@ -234,7 +252,9 @@ export function glowTexture(colour = "#ffd28a") {
   g.addColorStop(1, colour + "00");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
-  return finish(c);
+  const t = finish(c);
+  glows.set(colour, t);
+  return t;
 }
 
 /** A chalkboard with a few lines of chalk text. */

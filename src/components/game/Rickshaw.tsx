@@ -5,6 +5,8 @@ import { Suspense, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { ContactShadow, RealRickshaw, WHEEL_RADIUS } from "./Models";
+import { LightPool } from "./Places";
+import { initialTier, settingsFor } from "./quality";
 import { photo, rider } from "./state";
 import { checksTexture, glowTexture, rickshawArtTexture } from "./textures";
 
@@ -140,6 +142,7 @@ export default function Rickshaw() {
   const target = useMemo(() => new THREE.Object3D(), []);
   const glow = useMemo(() => glowTexture("#fff1c2"), []);
   const art = useMemo(() => rickshawArtTexture(), []);
+  const lights = settingsFor(initialTier()).lights;
 
   useEffect(() => {
     target.position.set(0, 0, 9);
@@ -179,7 +182,11 @@ export default function Rickshaw() {
           <planeGeometry args={[0.92, 0.36]} />
           <meshStandardMaterial map={art} roughness={0.55} metalness={0.1} />
         </mesh>
-        <spotLight ref={lamp} position={[0, 1.0, 0.8]} angle={0.6} penumbra={0.75} intensity={34} distance={24} decay={1.4} color="#ffe2a8" />
+        {lights ? (
+          <spotLight ref={lamp} position={[0, 1.0, 0.8]} angle={0.6} penumbra={0.75} intensity={34} distance={24} decay={1.4} color="#ffe2a8" />
+        ) : (
+          <LightPool x={0} z={5} size={7} colour="#ffe2a8" opacity={0.5} />
+        )}
         <primitive object={target} />
       </group>
       <ContactShadow w={1.6} l={3.0} />

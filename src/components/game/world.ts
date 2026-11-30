@@ -150,3 +150,11 @@ export const FIREFLIES: { x: number; z: number }[] = [
 
 // On the south road, heading east (forward is (sin heading, cos heading)).
 export const START = { x: -46, z: 38, heading: Math.PI / 2 };
+
+/** Seats in front of the khichuri stall, z measured out from the shop's wall (matched by solids.ts). */
+export const STALL_SEATS: { name: "chair" | "stool"; x: number; z: number; turn: number }[] = [
+  { name: "chair", x: -1.3, z: 3.4, turn: 2.8 },
+  { name: "chair", x: 0.3, z: 3.7, turn: 3.4 },
+  { name: "chair", x: 1.9, z: 3.3, turn: 3.0 },
+  { name: "stool", x: -3.0, z: 3.1, turn: 0.4 },
+];

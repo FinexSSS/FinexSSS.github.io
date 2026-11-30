@@ -10,18 +10,42 @@ import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { type GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 
-import { initialTier } from "./quality";
+import { initialTier, isPhone, settingsFor } from "./quality";
 import { poleSpots } from "./solids";
 import { glowTexture, shadowTexture } from "./textures";
 
-export type ModelName = "rickshaw" | "human" | "cng" | "corolla" | "hiace" | "lorry" | "truck" | "pulsar" | "pole" | "tank" | "boiler";
+export type ModelName =
+  | "rickshaw"
+  | "human"
+  | "cng"
+  | "corolla"
+  | "hiace"
+  | "lorry"
+  | "truck"
+  | "pulsar"
+  | "pole"
+  | "tank"
+  | "boiler"
+  | "chair"
+  | "lpg"
+  | "brasspot"
+  | "enamelpot"
+  | "tyre"
+  | "stool";
 
 /** Lighter versions for low-end devices (scripts/optimize-models.mjs makes them). */
-const LIGHT: Partial<Record<ModelName, string>> = { rickshaw: "rickshaw-lo", human: "human-lo", cng: "cng-lo" };
+const LIGHT: Partial<Record<ModelName, string>> = {
+  rickshaw: "rickshaw-lo",
+  human: "human-lo",
+  cng: "cng-lo",
+  pole: "pole-lo",
+  corolla: "corolla-lo",
+};
 
 const withMeshopt = (loader: GLTFLoader) => {
   loader.setMeshoptDecoder(MeshoptDecoder);
@@ -29,8 +53,47 @@ const withMeshopt = (loader: GLTFLoader) => {
 
 const urlOf = (name: ModelName) => `/models/${initialTier() === "low" ? (LIGHT[name] ?? name) : name}.glb`;
 
+const simpler = new WeakMap<THREE.Material, THREE.Material>();
+const prepared = new WeakSet<object>();
+
+/** On weak devices, swap each model's physically based materials for Lambert ones: the same colours
+ * and textures, far less lighting maths per pixel. Done once per model; copies share the result. */
+function prepare(gltf: GLTF) {
+  if (prepared.has(gltf) || !settingsFor(initialTier()).simpleMaterials) return;
+  prepared.add(gltf);
+  const swap = (m: THREE.Material) => {
+    const s = m as THREE.MeshStandardMaterial;
+    if (!s.isMeshStandardMaterial) return m;
+    let l = simpler.get(s);
+    if (!l) {
+      l = new THREE.MeshLambertMaterial({
+        name: s.name,
+        map: s.map,
+        color: s.color,
+        emissive: s.emissive,
+        emissiveMap: s.emissiveMap,
+        emissiveIntensity: s.emissiveIntensity,
+        alphaMap: s.alphaMap,
+        transparent: s.transparent,
+        opacity: s.opacity,
+        alphaTest: s.alphaTest,
+        side: s.side,
+        vertexColors: s.vertexColors,
+      });
+      simpler.set(s, l);
+    }
+    return l;
+  };
+  gltf.scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh) mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
+  });
+}
+
 export function useModel(name: ModelName): GLTF {
-  return useLoader(GLTFLoader, urlOf(name), withMeshopt);
+  const gltf = useLoader(GLTFLoader, urlOf(name), withMeshopt);
+  prepare(gltf);
+  return gltf;
 }
 
 /** The models seen in the first seconds: fetched as soon as the street's code arrives. */
@@ -42,8 +105,22 @@ export function preloadFirstModels() {
 
 /** Renders nothing; calls `onLoaded` once the first models have arrived. */
 export function FirstModelsLoaded({ onLoaded }: { onLoaded: () => void }) {
-  useLoader(GLTFLoader, FIRST.map(urlOf), withMeshopt);
-  useEffect(() => onLoaded(), [onLoaded]);
+  const models = useLoader(GLTFLoader, FIRST.map(urlOf), withMeshopt);
+  models.forEach(prepare);
+  const get = useThree((s) => s.get);
+  useEffect(() => {
+    // Build the shaders now, while the page still covers the street, instead of stuttering later.
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      onLoaded();
+    };
+    const { gl, scene, camera } = get();
+    gl.compileAsync(scene, camera).then(finish, finish);
+    const late = setTimeout(finish, 4000);
+    return () => clearTimeout(late);
+  }, [get, onLoaded]);
   return null;
 }
 
@@ -75,16 +152,19 @@ export function Placed({
   name,
   position,
   turn = 0,
+  tilt = 0,
   shadow,
 }: {
   name: ModelName;
   position: [number, number, number];
   turn?: number;
+  /** Turn about the x axis, for laying something on its side (a tyre flat on the ground). */
+  tilt?: number;
   shadow?: [number, number];
 }) {
   const copy = useCopy(name);
   return (
-    <group position={position} rotation={[0, turn, 0]}>
+    <group position={position} rotation={[tilt, turn, 0]}>
       <primitive object={copy} />
       {shadow && <ContactShadow w={shadow[0]} l={shadow[1]} />}
     </group>
@@ -468,13 +548,16 @@ export function PolesAndWires({ every = 30 }: { every?: number }) {
 // Light for reflections
 
 /** A night sky to reflect: dark above, the orange glow of sodium lamps low down, a few bright lamps.
+ * On stronger devices the sky is a real moonlit one (Poly Haven, CC0) once it loads.
  * Car paint, chrome and glass need something to reflect or they look black. */
-export function NightReflections({ intensity = 0.8 }: { intensity?: number }) {
+export function NightReflections({ intensity = 0.8, sky = false }: { intensity?: number; sky?: boolean }) {
   const get = useThree((state) => state.get);
   useEffect(() => {
     const { gl, scene } = get();
-    const env = new THREE.Scene();
-    const sky = new THREE.Mesh(
+    let alive = true;
+    let target: THREE.WebGLRenderTarget | null = null;
+    let photo: THREE.Texture | null = null;
+    const dome = new THREE.Mesh(
       new THREE.SphereGeometry(50, 32, 16),
       new THREE.ShaderMaterial({
         side: THREE.BackSide,
@@ -484,28 +567,53 @@ export function NightReflections({ intensity = 0.8 }: { intensity?: number }) {
           "varying vec3 vDir; void main() { float h = vDir.y; vec3 zenith = vec3(0.010, 0.016, 0.040); vec3 glow = vec3(0.32, 0.17, 0.07); vec3 ground = vec3(0.025, 0.022, 0.02); vec3 c = h > 0.0 ? mix(glow, zenith, pow(min(h * 2.2, 1.0), 0.6)) : mix(glow * 0.6, ground, min(-h * 4.0, 1.0)); gl_FragColor = vec4(c, 1.0); }",
       }),
     );
-    env.add(sky);
     const lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 3.6, 1.6) });
     const ball = new THREE.SphereGeometry(1.4, 12, 8);
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + 0.3;
-      const m = new THREE.Mesh(ball, lamp);
-      m.position.set(Math.cos(a) * 30, 8 + (i % 3) * 3, Math.sin(a) * 30);
-      env.add(m);
-    }
-    const pm = new THREE.PMREMGenerator(gl);
-    const rt = pm.fromScene(env, 0.02);
-    scene.environment = rt.texture;
-    scene.environmentIntensity = intensity;
-    return () => {
-      scene.environment = null;
-      rt.dispose();
+    const build = (moonlit: THREE.Texture | null) => {
+      const env = new THREE.Scene();
+      if (moonlit) {
+        env.background = moonlit;
+        env.backgroundIntensity = 0.3;
+      } else env.add(dome);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2 + 0.3;
+        const m = new THREE.Mesh(ball, lamp);
+        m.position.set(Math.cos(a) * 30, 8 + (i % 3) * 3, Math.sin(a) * 30);
+        env.add(m);
+      }
+      const pm = new THREE.PMREMGenerator(gl);
+      const next = pm.fromScene(env, 0.02);
       pm.dispose();
+      if (!alive) {
+        next.dispose();
+        return;
+      }
+      scene.environment = next.texture;
+      scene.environmentIntensity = intensity;
+      target?.dispose();
+      target = next;
+    };
+    build(null);
+    if (sky) {
+      new HDRLoader().load("/sky/night.hdr", (t) => {
+        t.mapping = THREE.EquirectangularReflectionMapping;
+        photo = t;
+        if (alive) build(t);
+      });
+    }
+    return () => {
+      alive = false;
+      scene.environment = null;
+      target?.dispose();
+      photo?.dispose();
       ball.dispose();
       lamp.dispose();
-      sky.geometry.dispose();
-      (sky.material as THREE.Material).dispose();
+      dome.geometry.dispose();
+      (dome.material as THREE.Material).dispose();
     };
-  }, [get, intensity]);
+  }, [get, intensity, sky]);
   return null;
 }
+
+/** Whether this device gets the real moonlit sky in its reflections. */
+export const moonlitReflections = () => !isPhone() && !settingsFor(initialTier()).simpleMaterials;

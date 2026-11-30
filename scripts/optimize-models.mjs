@@ -31,7 +31,7 @@ const MODELS = {
   human: { src: "human", height: 1.65, ratio: 0.3, error: 0.01, tex: 512, detail: 256, skinned: true },
   // Lighter copies for low-end phones (see src/components/game/quality.ts).
   "rickshaw-lo": {
-    src: "rickshaw", size: 2.7, turn: -1, ratio: 0.025, error: 0.03, tex: 256, detail: 128, bumps: false,
+    src: "rickshaw", size: 2.7, turn: -1, ratio: 0.03, error: 0.03, tex: 256, detail: 128, bumps: false, flat: true,
     drop: /^(chain|chain_teeth|bolt|Bolt_black|Design_nail)$/,
     parts: {
       wheel_front: /^(Tire|Rim|spike|Spike middle support)_/,
@@ -40,7 +40,16 @@ const MODELS = {
     },
   },
   "human-lo": { src: "human", height: 1.65, ratio: 0.12, error: 0.03, tex: 256, detail: 128, bumps: false, skinned: true },
-  "cng-lo": { src: "cng", size: 2.65, turn: -1, ratio: 0.04, error: 0.05, tex: 128, bumps: false },
+  "cng-lo": { src: "cng", size: 2.65, turn: -1, ratio: 0.06, error: 0.05, tex: 128, bumps: false, flat: true },
+  "pole-lo": { src: "electric_pole", height: 10, ratio: 0.2, error: 0.03, tex: 128, bumps: false, flat: true },
+  "corolla-lo": { src: "2014_toyota_corolla_e180_eu_with_interior", size: 4.6, ratio: 0.3, error: 0.02, tex: 128, bumps: false, flat: true, drop: /steering|dashboard|fabric/i },
+  // Poly Haven props (CC0), already in metres.
+  chair: { path: "polyhaven/plastic_monobloc_chair_01/plastic_monobloc_chair_01.gltf", keepScale: true, ratio: 0.5, tex: 256, bumps: false },
+  lpg: { path: "polyhaven/small_lpg_tank/small_lpg_tank.gltf", keepScale: true, ratio: 0.5, tex: 256, bumps: false },
+  brasspot: { path: "polyhaven/brass_pot_01/brass_pot_01.gltf", keepScale: true, ratio: 0.5, tex: 256, bumps: false },
+  enamelpot: { path: "polyhaven/pot_enamel_01/pot_enamel_01.gltf", keepScale: true, ratio: 0.5, tex: 256, bumps: false },
+  tyre: { path: "polyhaven/old_tyre/old_tyre.gltf", keepScale: true, ratio: 0.4, tex: 256, bumps: false },
+  stool: { path: "polyhaven/folding_wooden_stool/folding_wooden_stool.gltf", keepScale: true, ratio: 0.5, tex: 256, bumps: false },
   cng: { src: "cng", size: 2.65, turn: -1, ratio: 0.12, error: 0.015, tex: 256, bumps: false },
   corolla: { src: "2014_toyota_corolla_e180_eu_with_interior", size: 4.6, ratio: 0.35, tex: 256, bumps: false, drop: /steering|dashboard|fabric/i },
   hiace: { src: "2005_toyota_hiace", size: 4.7, turn: -1, ratio: 1, tex: 256, bumps: false, skinned: true },
@@ -77,7 +86,8 @@ function foldFlatTextures(cfg) {
         const ch = s.channels;
         const rgb = ch.length >= 3 ? ch.slice(0, 3) : [ch[0], ch[0], ch[0]];
         const alpha = ch.length === 4 ? ch[3] : ch.length === 2 ? ch[1] : null;
-        stats.set(tex, { flat: ch.every((c) => c.stdev < 3), rgb: rgb.map((c) => c.mean), alpha: alpha ? alpha.mean / 255 : 1 });
+        // `flat` models (for phones) take every texture as its average colour.
+        stats.set(tex, { flat: cfg.flat || ch.every((c) => c.stdev < 3), rgb: rgb.map((c) => c.mean), alpha: alpha ? alpha.mean / 255 : 1 });
       }
       return stats.get(tex);
     };
@@ -181,7 +191,7 @@ function normalise(cfg) {
     const dx = b.max[0] - b.min[0];
     const dy = b.max[1] - b.min[1];
     const dz = b.max[2] - b.min[2];
-    const s = cfg.height ? cfg.height / dy : cfg.size / Math.max(dx, dz);
+    const s = cfg.keepScale ? 1 : cfg.height ? cfg.height / dy : cfg.size / Math.max(dx, dz);
     const turn = cfg.turn ?? 0;
     const wrap = doc.createNode("model");
     for (const child of scene.listChildren()) wrap.addChild(child);
@@ -201,8 +211,9 @@ function normalise(cfg) {
 
 for (const [name, cfg] of Object.entries(MODELS)) {
   if (only && name !== only) continue;
-  const doc = await io.read(`assets-src/unpacked/${cfg.src}/scene.gltf`);
-  const steps = [strip(cfg.drop), foldFlatTextures(cfg), dedup()];
+  const doc = await io.read(cfg.path ? `assets-src/${cfg.path}` : `assets-src/unpacked/${cfg.src}/scene.gltf`);
+  // Without textures, unused texture coordinates go too, so the simplifier is not held back by seams.
+  const steps = [strip(cfg.drop), foldFlatTextures(cfg), ...(cfg.flat ? [prune()] : []), dedup()];
   if (!cfg.skinned) steps.push(palette({ min: 3 }), flatten(), groupParts(cfg.parts), join());
   steps.push(weld());
   if (cfg.ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio: cfg.ratio, error: cfg.error ?? 0.004 }));

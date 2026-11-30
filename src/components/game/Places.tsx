@@ -5,6 +5,7 @@ import { Suspense, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { Placed } from "./Models";
+import { type SurfaceName, useSurface } from "./Surfaces";
 
 import {
   chalkboardTexture,
@@ -16,7 +17,7 @@ import {
   signTexture,
   stripesTexture,
 } from "./textures";
-import { type Place, POND } from "./world";
+import { type Place, POND, STALL_SEATS } from "./world";
 
 const ACCENT: Record<string, string> = {
   uddhar: "#4dd6a0",
@@ -36,16 +37,19 @@ const ACCENT: Record<string, string> = {
 
 export const accentOf = (slug: string) => ACCENT[slug] ?? "#ffd28a";
 
-/** A block with lit windows on its sides, a dark roof, a door and a neon sign. */
-function Building({ place, seed }: { place: Place; seed: number }) {
-  const { w, d, h, colour, sign, slug } = place;
+const WALLS: SurfaceName[] = ["painted_plaster_wall", "peeling_painted_wall", "damaged_plaster"];
+
+/** A block's walls: lit windows on its sides, a dark roof. On real plaster once that has loaded. */
+function Walls({ place, seed, plaster, normal }: { place: Place; seed: number; plaster?: CanvasImageSource; normal?: THREE.Texture }) {
+  const { w, d, h, colour } = place;
   const materials = useMemo(() => {
     const cols = Math.max(3, Math.round(w / 3));
     const rows = Math.max(2, Math.round(h / 3.2));
-    const map = facadeTexture(colour, seed, cols, rows, 0.6);
+    const map = facadeTexture(colour, seed, cols, rows, 0.6, plaster, Math.max(2, Math.round(w / 6)));
     const glow = facadeGlowTexture(seed, cols, rows, 0.6);
     const side = new THREE.MeshStandardMaterial({
       map,
+      normalMap: normal ?? null,
       emissiveMap: glow,
       emissive: new THREE.Color("#ffffff"),
       emissiveIntensity: 0.9,
@@ -53,13 +57,66 @@ function Building({ place, seed }: { place: Place; seed: number }) {
     });
     const roof = new THREE.MeshStandardMaterial({ color: "#14171d", roughness: 1 });
     return [side, side, roof, roof, side, side];
-  }, [w, h, colour, seed]);
+  }, [w, h, colour, seed, plaster, normal]);
+  return (
+    <mesh position={[0, h / 2, 0]} material={materials}>
+      <boxGeometry args={[w, h, d]} />
+    </mesh>
+  );
+}
+
+function PlasterWalls({ place, seed }: { place: Place; seed: number }) {
+  const wall = useSurface(WALLS[seed % WALLS.length], [Math.max(2, Math.round(place.w / 6)), 2]);
+  return <Walls place={place} seed={seed} plaster={wall.color.image as CanvasImageSource} normal={wall.normal} />;
+}
+
+/** Rolling shutters either side of the door: one pulled down, one half up over a lit counter. */
+function Shutters({ place, seed }: { place: Place; seed: number }) {
+  const s = useSurface(seed % 2 ? "rusted_shutter" : "painted_metal_shutter");
+  const z = place.d / 2 + 0.03;
+  const tint = seed % 3 === 0 ? "#9fb6c9" : seed % 3 === 1 ? "#c9b48f" : "#b9c4b0";
+  return (
+    <group>
+      <mesh position={[-3.05, 1.3, z]}>
+        <planeGeometry args={[2.7, 2.6]} />
+        <meshStandardMaterial map={s.color} normalMap={s.normal ?? null} color={tint} metalness={0.45} roughness={0.6} />
+      </mesh>
+      <mesh position={[3.05, 2.17, z]}>
+        <planeGeometry args={[2.7, 0.86]} />
+        <meshStandardMaterial map={s.color} normalMap={s.normal ?? null} color={tint} metalness={0.45} roughness={0.6} />
+      </mesh>
+      <mesh position={[3.05, 0.87, z - 0.01]}>
+        <planeGeometry args={[2.6, 1.74]} />
+        <meshBasicMaterial color="#e8b867" toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+/** A rusty tin shed on the roof, beside the water tanks. */
+function TinShed({ place }: { place: Place }) {
+  const s = useSurface("rusty_corrugated_iron", [2, 1]);
+  return (
+    <mesh position={[place.w / 2 - 2.7, place.h + 1.1, -place.d / 2 + 2.1]}>
+      <boxGeometry args={[4, 2.2, 3]} />
+      <meshStandardMaterial map={s.color} normalMap={s.normal ?? null} metalness={0.5} roughness={0.7} />
+    </mesh>
+  );
+}
+
+/** A block with lit windows on its sides, a dark roof, a door, shutters and a neon sign. */
+function Building({ place, seed }: { place: Place; seed: number }) {
+  const { w, d, h, sign, slug } = place;
   const signTex = useMemo(() => signTexture(sign, accentOf(slug)), [sign, slug]);
   return (
     <group>
-      <mesh position={[0, h / 2, 0]} material={materials}>
-        <boxGeometry args={[w, h, d]} />
-      </mesh>
+      <Suspense fallback={<Walls place={place} seed={seed} />}>
+        <PlasterWalls place={place} seed={seed} />
+      </Suspense>
+      <Suspense fallback={null}>
+        {w >= 10 && <Shutters place={place} seed={seed} />}
+        {seed % 2 === 0 && <TinShed place={place} />}
+      </Suspense>
       {/* Door: warm light spilling out at street level. */}
       <mesh position={[0, 1.3, d / 2 + 0.02]}>
         <planeGeometry args={[3, 2.6]} />
@@ -146,7 +203,12 @@ function Repair({ place }: { place: Place }) {
     if (cells.current.instanceColor) cells.current.instanceColor.needsUpdate = true;
   });
   return (
-    <group position={[2.5, place.h + 4.2, 0.5]}>
+    <>
+      <Suspense fallback={null}>
+        <Placed name="chair" position={[-6, 0, place.d / 2 + 1.6]} turn={0.5} shadow={[0.7, 0.7]} />
+        <Placed name="stool" position={[-4.9, 0, place.d / 2 + 2.3]} turn={-0.3} shadow={[0.6, 0.6]} />
+      </Suspense>
+      <group position={[2.5, place.h + 4.2, 0.5]}>
       <mesh geometry={card}>
         <meshStandardMaterial color="#1a2433" roughness={0.6} />
       </mesh>
@@ -154,7 +216,8 @@ function Repair({ place }: { place: Place }) {
         <boxGeometry args={[0.7, 0.85, 0.05]} />
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
-    </group>
+      </group>
+    </>
   );
 }
 
@@ -178,17 +241,18 @@ function Stall({ place }: { place: Place }) {
     }
     attr.needsUpdate = true;
   });
+  // Everything stands in front of the shop's wall (the group starts at the wall).
   return (
-    <group>
-      <mesh position={[0, 1.6, 2.6]} rotation={[-0.35, 0, 0]}>
-        <planeGeometry args={[place.w * 0.9, 3]} />
+    <group position={[0, 0, place.d / 2]}>
+      <mesh position={[0, 2.45, 0.95]} rotation={[-0.35, 0, 0]}>
+        <planeGeometry args={[place.w * 0.9, 2.2]} />
         <meshStandardMaterial map={awning} side={THREE.DoubleSide} emissiveMap={awning} emissive="#ffffff" emissiveIntensity={0.35} />
       </mesh>
-      <mesh position={[0, 0.55, 3.6]}>
+      <mesh position={[0, 0.55, 1.4]}>
         <boxGeometry args={[place.w * 0.7, 1.1, 1.6]} />
         <meshStandardMaterial color="#6b4423" roughness={0.9} />
       </mesh>
-      <group position={[-2.5, 1.1, 3.6]}>
+      <group position={[-2.5, 1.1, 1.4]}>
         <mesh position={[0, 0.55, 0]}>
           <cylinderGeometry args={[1.1, 0.95, 1.1, 20]} />
           <meshStandardMaterial color="#3b3f45" metalness={0.7} roughness={0.35} />
@@ -206,8 +270,15 @@ function Stall({ place }: { place: Place }) {
       </group>
       <Suspense fallback={null}>
         {/* A copper urn for cha on the counter, and somebody's Pulsar parked by the stall. */}
-        <Placed name="boiler" position={[2.6, 1.1, 3.6]} />
-        <Placed name="pulsar" position={[place.w * 0.42, 0, 5.4]} turn={-1.25} shadow={[1.1, 2.3]} />
+        <Placed name="boiler" position={[2.6, 1.1, 1.4]} />
+        <Placed name="pulsar" position={[place.w * 0.42, 0, 3.4]} turn={-1.25} shadow={[1.1, 2.3]} />
+        {/* A cha stall: plastic chairs and a stool out front, gas beside the stove, pots on the counter. */}
+        {STALL_SEATS.map((c, i) => (
+          <Placed key={i} name={c.name} position={[c.x, 0, c.z]} turn={c.turn} shadow={[0.7, 0.7]} />
+        ))}
+        <Placed name="lpg" position={[-place.w * 0.35 - 0.55, 0, 1.2]} shadow={[0.55, 0.55]} />
+        <Placed name="brasspot" position={[0.9, 1.1, 1.2]} />
+        <Placed name="enamelpot" position={[1.6, 1.1, 1.55]} turn={0.6} />
       </Suspense>
     </group>
   );
@@ -317,6 +388,13 @@ function Garage({ place }: { place: Place }) {
       <Suspense fallback={<Car x={1} z={place.d / 2 + 3.4} colour="#d9a400" turn={-0.1} />}>
         <Placed name="hiace" position={[1.5, 0, place.d / 2 + 3.6]} turn={-0.1} shadow={[2.2, 5.0]} />
       </Suspense>
+      <Suspense fallback={null}>
+        {/* Old tyres stacked by the door, and one leaning against the wall. */}
+        {[0.085, 0.255, 0.425].map((y, i) => (
+          <Placed key={y} name="tyre" position={[7.2, y, place.d / 2 + 2]} tilt={Math.PI / 2} turn={i * 0.7} />
+        ))}
+        <Placed name="tyre" position={[8.4, 0, place.d / 2 + 0.35]} turn={0.15} />
+      </Suspense>
     </group>
   );
 }
@@ -326,6 +404,9 @@ function Archive({ place }: { place: Place }) {
   const tags = ["#3ddc97", "#ffb020", "#ff5a4a", "#7cc8ff"];
   return (
     <group position={[0, 0, place.d / 2 + 2.4]}>
+      <Suspense fallback={null}>
+        <Placed name="chair" position={[7.2, 0, -0.2]} turn={-0.6} shadow={[0.7, 0.7]} />
+      </Suspense>
       {[-5, -2.6, 2.6, 5].map((x, i) => (
         <group key={x} position={[x, 0, 0]}>
           {[0, 1, 2].map((k) => (
@@ -416,6 +497,11 @@ function School({ place }: { place: Place }) {
   const tex = useMemo(() => chalkboardTexture(["lexer  -> tokens", "parser -> tree", "LALR(1), step by step"]), []);
   return (
     <group position={[5, 0, place.d / 2 + 2.4]} rotation={[0, -0.2, 0]}>
+      <Suspense fallback={null}>
+        {/* Two chairs facing the board: tonight's lab. */}
+        <Placed name="chair" position={[-0.9, 0, 2.1]} turn={Math.PI + 0.15} shadow={[0.7, 0.7]} />
+        <Placed name="chair" position={[0.9, 0, 2.2]} turn={Math.PI - 0.2} shadow={[0.7, 0.7]} />
+      </Suspense>
       <mesh position={[0, 2.1, 0]}>
         <planeGeometry args={[4.6, 2.6]} />
         <meshStandardMaterial map={tex} emissiveMap={tex} emissive="#ffffff" emissiveIntensity={0.4} />
@@ -504,6 +590,27 @@ function Pond() {
       return { x: Math.cos(a) * POND.rx * r, z: Math.sin(a) * POND.rz * r, s: 0.9 + rand() * 1.2 };
     });
   }, []);
+  const padMesh = useRef<THREE.InstancedMesh>(null);
+  const innerPetals = useRef<THREE.InstancedMesh>(null);
+  const outerPetals = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    pads.forEach((p, i) => {
+      q.setFromEuler(e.set(-Math.PI / 2, 0, i));
+      m.compose(new THREE.Vector3(p.x, 0.08, p.z), q, new THREE.Vector3(p.s, p.s, p.s));
+      padMesh.current?.setMatrixAt(i, m);
+    });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const inner = i % 2 === 0;
+      q.setFromEuler(e.set(0, -a, inner ? 0.5 : 0.9));
+      m.compose(new THREE.Vector3(Math.cos(a) * (inner ? 0.9 : 1.4), 0.6, Math.sin(a) * (inner ? 0.9 : 1.4)), q, new THREE.Vector3(1.2, 0.35, 0.55));
+      (inner ? innerPetals : outerPetals).current?.setMatrixAt(Math.floor(i / 2), m);
+    }
+    for (const r of [padMesh, innerPetals, outerPetals]) if (r.current) r.current.instanceMatrix.needsUpdate = true;
+  }, [pads]);
   useFrame(({ clock }) => {
     if (lotus.current) {
       lotus.current.rotation.y = clock.elapsedTime * 0.1;
@@ -520,32 +627,23 @@ function Pond() {
         <ringGeometry args={[0.93, 1, 48]} />
         <meshStandardMaterial color="#5b5550" roughness={1} />
       </mesh>
-      {pads.map((p, i) => (
-        <mesh key={i} rotation={[-Math.PI / 2, 0, i]} position={[p.x, 0.08, p.z]}>
-          <circleGeometry args={[p.s, 12, 0.4, Math.PI * 1.8]} />
-          <meshStandardMaterial color="#1f6b3a" emissive="#0d3a1e" />
-        </mesh>
-      ))}
+      {/* Lily pads: one instanced mesh, not fourteen. */}
+      <instancedMesh ref={padMesh} args={[undefined, undefined, pads.length]}>
+        <circleGeometry args={[1, 12, 0.4, Math.PI * 1.8]} />
+        <meshStandardMaterial color="#1f6b3a" emissive="#0d3a1e" />
+      </instancedMesh>
       <group ref={lotus}>
-        {Array.from({ length: 12 }, (_, i) => {
-          const a = (i / 12) * Math.PI * 2;
-          const inner = i % 2 === 0;
-          return (
-            <mesh
-              key={i}
-              position={[Math.cos(a) * (inner ? 0.9 : 1.4), 0.6, Math.sin(a) * (inner ? 0.9 : 1.4)]}
-              rotation={[0, -a, inner ? 0.5 : 0.9]}
-              scale={[1.2, 0.35, 0.55]}
-            >
-              <sphereGeometry args={[1, 10, 8]} />
-              <meshStandardMaterial
-                color={inner ? "#ffc6c4" : "#cda4ec"}
-                emissive={inner ? "#e5a2ac" : "#9b72d6"}
-                emissiveIntensity={inner ? 0.5 : 0.6}
-              />
-            </mesh>
-          );
-        })}
+        {/* Petals in two rings: peach-pink inside, lavender outside, each ring one instanced mesh. */}
+        {[true, false].map((inner) => (
+          <instancedMesh key={String(inner)} ref={inner ? innerPetals : outerPetals} args={[undefined, undefined, 6]}>
+            <sphereGeometry args={[1, 10, 8]} />
+            <meshStandardMaterial
+              color={inner ? "#ffc6c4" : "#cda4ec"}
+              emissive={inner ? "#e5a2ac" : "#9b72d6"}
+              emissiveIntensity={inner ? 0.5 : 0.6}
+            />
+          </instancedMesh>
+        ))}
         <mesh position={[0, 0.75, 0]}>
           <sphereGeometry args={[0.55, 12, 10]} />
           <meshBasicMaterial color="#fff1af" toneMapped={false} />

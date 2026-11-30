@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import RideLink from "@/components/RideLink";
+
 /** Header and footer for the site pages: the project list and the case studies. */
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -12,19 +14,17 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
       </a>
       <header className="sticky top-0 z-30 border-b border-border/60 bg-bg/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-2 sm:py-3">
-          <Link href="/work/" className="inline-flex min-h-11 items-center font-display text-lg font-semibold tracking-tight">
+          <Link href="/" className="inline-flex min-h-11 items-center font-display text-lg font-semibold tracking-tight">
             Shahariar Akram
           </Link>
           <nav aria-label="Main" className="-mr-3 flex text-sm text-muted">
-            <Link href="/work/#work" className="inline-flex min-h-11 items-center px-3 hover:text-text">
+            <Link href="/#work" className="inline-flex min-h-11 items-center px-3 hover:text-text">
               Work
             </Link>
-            <Link href="/work/#about" className="inline-flex min-h-11 items-center px-3 hover:text-text">
+            <Link href="/#about" className="inline-flex min-h-11 items-center px-3 hover:text-text">
               About
             </Link>
-            <Link href="/?ride" className="inline-flex min-h-11 items-center px-3 text-accent hover:text-text">
-              Ride
-            </Link>
+            <RideLink className="inline-flex min-h-11 items-center px-3 text-accent hover:text-text" />
           </nav>
         </div>
       </header>
