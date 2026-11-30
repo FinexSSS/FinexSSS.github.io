@@ -27,7 +27,7 @@ export const projects: Project[] = [
     tagline: "Rescues photos and videos from failing SD cards and USB drives. Rust, for Windows.",
     year: "2026",
     kind: "Systems",
-    stack: ["Rust", "Win32 overlapped I/O", "ddrescue algorithm", "File carving", "GitHub Actions"],
+    stack: ["Rust", "Win32 overlapped I/O", "ddrescue algorithm", "File carving", "egui", "GitHub Actions"],
     metric: {
       value: "1 m 43 s",
       label: "to rescue 99% of the data from a simulated failing card; a copy that retries every bad sector takes 3 hours",
@@ -38,6 +38,7 @@ export const projects: Project[] = [
     built: [
       "Imaging that reads the good areas first and comes back for the bad ones, following GNU ddrescue's algorithm, with a ddrescue-compatible map so a rescue can be stopped and resumed.",
       "A carver that finds JPEG, PNG, GIF, MP4/MOV/HEIC and AVI/WAV/WebP files in the image by walking each format's structure, and reports which files include unreadable sectors.",
+      "A desktop app (egui) that lists cards, checks the destination, draws a live block map of the rescue and opens the recovered files; CI runs it on a simulated card and screenshots it.",
       "A simulated failing card (bad, weak and hanging sectors, with every read counted) that the tests and the benchmark run against.",
     ],
     decisions: [
