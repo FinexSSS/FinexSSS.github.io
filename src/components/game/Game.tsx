@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { chime, coins, fanfare, setCitySound, setMuted, sparkle, wakeAudio } from "./audio";
+import { audioState, chime, coins, fanfare, pauseAudio, setCitySound, setMuted, setRainSound, sparkle, stopAll, wakeAudio } from "./audio";
 import Hud, { ringBell } from "./Hud";
 import { preloadFirstModels } from "./Models";
 import { guessTier, startTier } from "./quality";
@@ -30,6 +30,7 @@ function begin() {
   wakeAudio();
   setMuted(!getUi().sound);
   setCitySound(true);
+  setRainSound(getUi().rain);
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   rider.startedAt = performance.now() / 1000 - (reduce ? 10 : 0);
   setUi({ started: true });
@@ -77,8 +78,15 @@ export default function Game({ onReady, onSite }: { onReady: () => void; onSite:
 
   useEffect(() => {
     // Development aid: ?photo exposes the camera and rider to scripts taking screenshots.
-    if (new URLSearchParams(window.location.search).has("photo")) Object.assign(window, { __photo: { photo, rider, getUi, setUi } });
-    return () => setCitySound(false);
+    if (new URLSearchParams(window.location.search).has("photo")) Object.assign(window, { __photo: { photo, rider, getUi, setUi, audioState } });
+    // Sound belongs to the street: a hidden tab pauses it, leaving the street stops it.
+    const onVisibility = () => pauseAudio(document.hidden);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      stopAll();
+      setUi({ started: false, open: null, near: null });
+    };
   }, []);
 
   useEffect(() => {

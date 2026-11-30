@@ -232,7 +232,7 @@ function Panel() {
   return (
     <aside
       aria-label={project.name}
-      className={`${glass} pointer-events-auto absolute inset-x-0 bottom-0 z-30 max-h-[78vh] overflow-y-auto rounded-t-2xl p-6 text-[#f3ead7] sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:max-h-none sm:w-[26rem] sm:rounded-2xl`}
+      className={`${glass} pointer-events-auto absolute inset-x-0 bottom-0 z-30 max-h-[62vh] overflow-y-auto rounded-t-2xl p-6 text-[#f3ead7] sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:max-h-none sm:w-[26rem] sm:rounded-2xl`}
     >
       <div className="flex items-start justify-between gap-4">
         <p className="font-mono text-[11px] uppercase tracking-[0.16em]" style={{ color: accent }}>
@@ -243,7 +243,7 @@ function Panel() {
           onClick={() => setUi({ open: null })}
           className="-mt-1 -mr-2 inline-flex min-h-10 items-center rounded-full px-3 font-mono text-[12px] text-[#a9a294] hover:text-white"
         >
-          keep riding <span className="ml-1 hidden sm:inline">(esc)</span>
+          ✕ close <span className="ml-1 hidden sm:inline">(esc)</span>
         </button>
       </div>
       <h2 className="mt-2 text-[1.7rem] leading-tight font-semibold tracking-[-0.01em]">

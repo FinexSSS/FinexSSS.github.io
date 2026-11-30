@@ -346,7 +346,6 @@ const PROBES = [0.85, 0, -0.85];
 
 /** Riding: input, a little physics, collisions, arriving at places, and the camera. */
 function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
-  const stillNear = useRef({ slug: "", time: 0, dismissed: "" });
   const look = useMemo(() => new THREE.Vector3(), []);
   const crane = useMemo(() => ({ pos: new THREE.Vector3(), look: new THREE.Vector3(), follow: new THREE.Vector3() }), []);
 
@@ -358,11 +357,12 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
       (k.has("ArrowUp") || k.has("KeyW") ? 1 : 0) - (k.has("ArrowDown") || k.has("KeyS") ? 1 : 0) + input.stick.y;
     const manualSteer =
       (k.has("ArrowLeft") || k.has("KeyA") ? 1 : 0) - (k.has("ArrowRight") || k.has("KeyD") ? 1 : 0) - input.stick.x;
-    let throttle = ui.started && !ui.open ? THREE.MathUtils.clamp(manualThrottle, -1, 1) : 0;
-    let steer = ui.started && !ui.open ? THREE.MathUtils.clamp(manualSteer, -1, 1) : 0;
+    // Riding is never blocked: a story can be open while you ride, and closes when you ride away.
+    let throttle = ui.started ? THREE.MathUtils.clamp(manualThrottle, -1, 1) : 0;
+    let steer = ui.started ? THREE.MathUtils.clamp(manualSteer, -1, 1) : 0;
 
     if (throttle !== 0 || steer !== 0) rider.route = [];
-    if (rider.route.length && ui.started && !ui.open) {
+    if (rider.route.length && ui.started) {
       const next = rider.route[0];
       const dx = next.x - rider.x;
       const dz = next.z - rider.z;
@@ -415,22 +415,9 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
         break;
       }
     }
-    if (near !== ui.near) setUi({ near });
+    // Nothing opens by itself: being near shows a prompt; the story opens on E or a tap.
+    if (near !== ui.near) setUi(ui.open && ui.open !== near ? { near, open: null } : { near });
     if (near && ui.started && markFound(near)) events.found(near);
-    const s = stillNear.current;
-    if (!near) {
-      s.slug = "";
-      s.dismissed = "";
-    } else if (near !== s.slug) {
-      s.slug = near;
-      s.time = 0;
-    } else if (!ui.open && Math.abs(rider.speed) < 1 && s.dismissed !== near) {
-      s.time += dt;
-      if (s.time > 0.7) {
-        s.dismissed = near;
-        setUi({ open: near });
-      }
-    }
 
     if (photo.on) {
       camera.position.set(photo.x, photo.y, photo.z);

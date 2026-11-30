@@ -151,3 +151,26 @@ export function setCitySound(on: boolean) {
   };
   distant = setTimeout(next, 3000);
 }
+
+/** Leaving the street: every sound stops at once and audio pauses until the next ride. */
+export function stopAll() {
+  if (distant) clearTimeout(distant);
+  distant = null;
+  if (!ctx) return;
+  for (const g of Object.values(loops)) {
+    g?.gain.cancelScheduledValues(ctx.currentTime);
+    g?.gain.setValueAtTime(0, ctx.currentTime);
+  }
+  void ctx.suspend();
+}
+
+/** A hidden tab is silent; it picks up again when it is shown. */
+export function pauseAudio(paused: boolean) {
+  if (!ctx) return;
+  void (paused ? ctx.suspend() : ctx.resume());
+}
+
+/** For test scripts: whether audio is running, and the loop levels. */
+export function audioState() {
+  return { state: ctx?.state ?? "none", loops: Object.fromEntries(Object.entries(loops).map(([k, g]) => [k, g ? Number(g.gain.value.toFixed(3)) : 0])), distant: distant !== null };
+}
