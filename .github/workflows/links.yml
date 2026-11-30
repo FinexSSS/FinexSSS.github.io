@@ -1,0 +1,36 @@
+name: Check links
+
+# Every Monday, build the site and check each external link (live demos, repositories).
+# A dead link fails the run, and GitHub emails the repository owner.
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: lycheeverse/lychee-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # LinkedIn answers automated requests with status 999, so it is skipped.
+          args: >-
+            --no-progress
+            --scheme https --scheme http
+            --exclude linkedin\.com
+            --max-retries 3
+            --accept 200..=299,429
+            'out/**/*.html'
+          fail: true
