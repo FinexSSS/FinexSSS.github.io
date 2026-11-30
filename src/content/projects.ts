@@ -21,6 +21,33 @@ const gh = (repo: string) => `https://github.com/FinexSSS/${repo}`;
 
 export const projects: Project[] = [
   {
+    slug: "uddhar",
+    name: "uddhar",
+    nameBn: "উদ্ধার",
+    tagline: "Rescues photos and videos from failing SD cards and USB drives. Rust, for Windows.",
+    year: "2026",
+    kind: "Systems",
+    stack: ["Rust", "Win32 overlapped I/O", "ddrescue algorithm", "File carving", "GitHub Actions"],
+    metric: {
+      value: "1 m 43 s",
+      label: "to rescue 99% of the data from a simulated failing card; a copy that retries every bad sector takes 3 hours",
+    },
+    links: [{ label: "Source", href: gh("uddhar") }],
+    problem:
+      "When a camera card starts failing, a normal copy stops at the first unreadable sector, and tools that retry every bad sector spend hours inside the damaged area while the card gets worse.",
+    built: [
+      "Imaging that reads the good areas first and comes back for the bad ones, following GNU ddrescue's algorithm, with a ddrescue-compatible map so a rescue can be stopped and resumed.",
+      "A carver that finds JPEG, PNG, GIF, MP4/MOV/HEIC and AVI/WAV/WebP files in the image by walking each format's structure, and reports which files include unreadable sectors.",
+      "A simulated failing card (bad, weak and hanging sectors, with every read counted) that the tests and the benchmark run against.",
+    ],
+    decisions: [
+      "Every read has a deadline: a hanging read is cancelled with CancelIoEx, and one the driver will not cancel ends the run with the map saved, its buffer deliberately leaked.",
+      "No sector is read more than twice before the optional retry pass, half the reads on bad sectors of a copy that retries each one three times.",
+      "The card is opened read-only, the image may not go onto the card itself, and the map is written atomically every 5 seconds.",
+    ],
+    featured: true,
+  },
+  {
     slug: "khichuri",
     name: "khichuri",
     nameBn: "খিচুড়ি",
