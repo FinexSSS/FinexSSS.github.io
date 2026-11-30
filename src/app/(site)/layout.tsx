@@ -1,11 +1,9 @@
 import Link from "next/link";
 
-import RideLink from "@/components/RideLink";
-
 /** Header and footer for the site pages: the project list and the case studies. */
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="site-enter">
+    <div>
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2"
@@ -18,17 +16,22 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
             Shahariar Akram
           </Link>
           <nav aria-label="Main" className="-mr-3 flex text-sm text-muted">
-            <Link href="/#work" className="inline-flex min-h-11 items-center px-3 hover:text-text">
+            <Link href="/work/#work" className="inline-flex min-h-11 items-center px-3 hover:text-text">
               Work
             </Link>
-            <Link href="/#about" className="inline-flex min-h-11 items-center px-3 hover:text-text">
+            <Link href="/work/#about" className="inline-flex min-h-11 items-center px-3 hover:text-text">
               About
             </Link>
-            <RideLink className="inline-flex min-h-11 items-center px-3 text-accent hover:text-text" />
+            <Link href="/?ride" className="inline-flex min-h-11 items-center px-3 text-accent hover:text-text">
+              Ride
+            </Link>
           </nav>
         </div>
       </header>
-      <main id="main">{children}</main>
+      {/* The header stays still; the page settles in under it. */}
+      <main id="main" className="site-enter">
+        {children}
+      </main>
       <footer className="mx-auto mt-24 flex max-w-5xl flex-wrap justify-between gap-4 border-t border-border px-6 py-10 text-sm text-muted">
         <span>© 2026 Shahariar Akram</span>
         <span className="-my-3 flex gap-5">

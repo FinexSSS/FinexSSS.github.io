@@ -26,7 +26,7 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
 
   return (
     <article className="mx-auto max-w-3xl px-6 pt-10">
-      <Link href="/#work" className="-ml-1 inline-flex min-h-11 items-center px-1 text-sm text-muted hover:text-text">
+      <Link href="/work/#work" className="-ml-1 inline-flex min-h-11 items-center px-1 text-sm text-muted hover:text-text">
         ← All work
       </Link>
 
