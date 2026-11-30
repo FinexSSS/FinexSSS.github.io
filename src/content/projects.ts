@@ -68,6 +68,7 @@ export const projects: Project[] = [
     built: [
       "Word-level language identification (Bangla, Banglish, English) with a confidence score, using a character n-gram model smoothed by a two-state HMM over sentence context.",
       "Noisy-channel Banglish → Bangla transliteration over a 127k-word vocabulary: 64.9% word accuracy on Google's Dakshina benchmark, against 12.7% for Avro Phonetic.",
+      "Matching by sound across scripts with Dhwanilipi, the sound alphabet from my thesis Ekotan: it finds the Bangla original of a Banglish word among 1,000 candidates 84.7% of the time, against 71.5% for transliterating first.",
       "A Bangla Unicode normalizer for the encoding mess in real text, and a command line that processes whole CSV/JSONL datasets.",
       "A demo that runs the real Python package in the browser through WebAssembly, so text never leaves the page.",
     ],

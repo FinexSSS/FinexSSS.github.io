@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import LetterField from "@/components/LetterField";
 import ProjectCard from "@/components/ProjectCard";
+import Reveal from "@/components/Reveal";
 import { featured, more } from "@/content/projects";
 
 const skills = [
@@ -60,8 +61,10 @@ export default function Home() {
         <h2 className="font-display text-3xl font-semibold tracking-tight">Work</h2>
         <p className="mt-2 text-muted">Each one has a short case study: the problem, what I built, and the decisions that mattered.</p>
         <div className="mt-8 grid gap-5 md:grid-cols-2">
-          {featured.map((project) => (
-            <ProjectCard key={project.slug} project={project} />
+          {featured.map((project, i) => (
+            <Reveal key={project.slug} className={i === 0 ? "md:col-span-2" : ""}>
+              <ProjectCard project={project} wide={i === 0} />
+            </Reveal>
           ))}
         </div>
       </section>

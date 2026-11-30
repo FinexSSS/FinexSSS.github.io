@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import Cover, { hasCover } from "@/components/Cover";
 import { bySlug, projects } from "@/content/projects";
 
 export const dynamicParams = false;
@@ -40,6 +41,12 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
         )}
       </h1>
       <p className="mt-4 text-xl text-muted">{project.tagline}</p>
+
+      {hasCover(project.slug) && (
+        <div className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface">
+          <Cover slug={project.slug} className="block aspect-[16/9] w-full" />
+        </div>
+      )}
 
       {project.metric && (
         <p className="mt-8 flex flex-col gap-1 border-l-2 border-accent pl-5 sm:flex-row sm:items-baseline sm:gap-4">
