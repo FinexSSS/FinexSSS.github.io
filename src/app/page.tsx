@@ -38,16 +38,16 @@ export default function Home() {
           <p className="mt-6 max-w-2xl text-lg text-muted">
             I build full-stack web apps, systems tools in Rust, and language tools for Bangla.
           </p>
-          <ul className="mt-8 flex gap-6 text-sm font-medium">
+          <ul className="mt-6 flex gap-6 text-sm font-medium">
             <li>
-              <a href="https://github.com/FinexSSS" className="underline decoration-accent underline-offset-4 hover:text-accent">
+              <a href="https://github.com/FinexSSS" className="inline-flex min-h-11 items-center underline decoration-accent underline-offset-4 hover:text-accent">
                 GitHub
               </a>
             </li>
             <li>
               <a
                 href="https://www.linkedin.com/in/shahariarakram"
-                className="underline decoration-accent underline-offset-4 hover:text-accent"
+                className="inline-flex min-h-11 items-center underline decoration-accent underline-offset-4 hover:text-accent"
               >
                 LinkedIn
               </a>
@@ -56,7 +56,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section id="work" className="mx-auto max-w-5xl scroll-mt-8 px-6">
+      <section id="work" className="mx-auto max-w-5xl scroll-mt-20 px-6">
         <h2 className="font-display text-3xl font-semibold tracking-tight">Work</h2>
         <p className="mt-2 text-muted">Each one has a short case study: the problem, what I built, and the decisions that mattered.</p>
         <div className="mt-8 grid gap-5 md:grid-cols-2">
@@ -90,7 +90,7 @@ export default function Home() {
         </ul>
       </section>
 
-      <section id="about" className="mx-auto mt-24 grid max-w-5xl scroll-mt-8 gap-12 px-6 md:grid-cols-[1fr_1.2fr]">
+      <section id="about" className="mx-auto mt-24 grid max-w-5xl scroll-mt-20 gap-12 px-6 md:grid-cols-[1fr_1.2fr]">
         <div>
           <h2 className="font-display text-3xl font-semibold tracking-tight">About</h2>
           <div className="mt-5 space-y-4 text-muted">

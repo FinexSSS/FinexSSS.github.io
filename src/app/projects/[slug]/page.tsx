@@ -24,7 +24,7 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
 
   return (
     <article className="mx-auto max-w-3xl px-6 pt-10">
-      <Link href="/#work" className="text-sm text-muted hover:text-text">
+      <Link href="/#work" className="-ml-1 inline-flex min-h-11 items-center px-1 text-sm text-muted hover:text-text">
         ← All work
       </Link>
 
@@ -42,7 +42,7 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
       <p className="mt-4 text-xl text-muted">{project.tagline}</p>
 
       {project.metric && (
-        <p className="mt-8 flex items-baseline gap-4 border-l-2 border-accent pl-5">
+        <p className="mt-8 flex flex-col gap-1 border-l-2 border-accent pl-5 sm:flex-row sm:items-baseline sm:gap-4">
           <span className="shrink-0 whitespace-nowrap font-mono text-4xl font-medium text-accent">
             {project.metric.value}
           </span>
@@ -58,8 +58,8 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
               href={link.href}
               className={
                 i === 0
-                  ? "rounded-full bg-text px-5 py-2.5 text-sm font-medium text-bg transition-opacity hover:opacity-85"
-                  : "rounded-full border border-border px-5 py-2.5 text-sm font-medium hover:border-accent"
+                  ? "inline-flex min-h-11 items-center rounded-full bg-text px-5 text-sm font-medium text-bg transition-opacity hover:opacity-85"
+                  : "inline-flex min-h-11 items-center rounded-full border border-border px-5 text-sm font-medium hover:border-accent"
               }
             >
               {link.label} ↗
