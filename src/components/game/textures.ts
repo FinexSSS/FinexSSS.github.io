@@ -1,0 +1,252 @@
+/**
+ * Textures drawn on a canvas: shop signs, lit windows, rickshaw art. Text goes through the
+ * browser's own shaping, so Bangla conjuncts render correctly.
+ */
+
+import * as THREE from "three";
+
+let families = { sans: "sans-serif", mono: "monospace", bangla: "sans-serif" };
+
+/** Read the page's font families (set by next/font as CSS variables) once fonts are loaded. */
+export async function prepareFonts() {
+  const css = getComputedStyle(document.documentElement);
+  const pick = (v: string, fallback: string) => css.getPropertyValue(v).trim() || fallback;
+  families = {
+    sans: pick("--font-plex-sans", "sans-serif"),
+    mono: pick("--font-plex-mono", "monospace"),
+    bangla: pick("--font-bangla-face", "sans-serif"),
+  };
+  try {
+    await Promise.all([
+      document.fonts.load(`600 64px ${families.sans}`),
+      document.fonts.load(`600 64px ${families.bangla}`, "অআকখক্ষ"),
+      document.fonts.load(`500 32px ${families.mono}`),
+    ]);
+  } catch {
+    // Signs fall back to system fonts.
+  }
+}
+
+function canvas(w: number, h: number) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d");
+  if (!ctx) throw new Error("2D canvas unavailable");
+  return { c, ctx };
+}
+
+function finish(c: HTMLCanvasElement, repeat?: [number, number]) {
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  if (repeat) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(...repeat);
+  }
+  return t;
+}
+
+const hasBangla = (s: string) => /[ঀ-৿]/.test(s);
+
+/** A neon shop sign. */
+export function signTexture(text: string, colour: string, width = 1024, height = 192) {
+  const { c, ctx } = canvas(width, height);
+  ctx.fillStyle = "#0b0d12";
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 6;
+  ctx.globalAlpha = 0.5;
+  ctx.strokeRect(10, 10, width - 20, height - 20);
+  ctx.globalAlpha = 1;
+  let size = height * 0.5;
+  const font = () => `600 ${size}px ${hasBangla(text) ? `${families.sans}, ${families.bangla}` : families.sans}`;
+  ctx.font = font();
+  while (ctx.measureText(text).width > width - 80 && size > 20) {
+    size -= 4;
+    ctx.font = font();
+  }
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.shadowColor = colour;
+  for (const blur of [40, 18, 6]) {
+    ctx.shadowBlur = blur;
+    ctx.fillStyle = colour;
+    ctx.fillText(text, width / 2, height / 2 + size * 0.04);
+  }
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#fff8ec";
+  ctx.globalAlpha = 0.85;
+  ctx.fillText(text, width / 2, height / 2 + size * 0.04);
+  return finish(c);
+}
+
+/** A big painted letter or word, for the sign painter's wall and the pond. `aspect` widens the
+ * canvas for words; the text shrinks to fit. */
+export function glyphTexture(text: string, colour: string, bg = "#00000000", size = 512, aspect = 1) {
+  const w = size * aspect;
+  const { c, ctx } = canvas(w, size);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, size);
+  let px = size * 0.62;
+  ctx.font = `600 ${px}px ${families.bangla}`;
+  while (ctx.measureText(text).width > w * 0.9 && px > 24) {
+    px -= 8;
+    ctx.font = `600 ${px}px ${families.bangla}`;
+  }
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.shadowColor = colour;
+  ctx.shadowBlur = 30;
+  ctx.fillStyle = colour;
+  ctx.fillText(text, w / 2, size * 0.54);
+  return finish(c);
+}
+
+/** Small random numbers that repeat for the same seed. */
+export function seeded(seed: number) {
+  let x = seed >>> 0 || 1;
+  return () => {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    return (x >>> 0) / 4294967296;
+  };
+}
+
+/** A facade: wall colour with a grid of windows, some lit warm, some dark. */
+export function facadeTexture(wall: string, seed: number, cols = 6, rows = 4, lit = 0.55) {
+  const w = 512;
+  const h = 512;
+  const { c, ctx } = canvas(w, h);
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 0, w, h);
+  const rand = seeded(seed);
+  const cw = w / cols;
+  const rh = h / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let k = 0; k < cols; k++) {
+      const on = rand() < lit;
+      const warm = rand();
+      ctx.fillStyle = on ? (warm < 0.7 ? "#ffcf7a" : warm < 0.9 ? "#fff1c9" : "#9fd8ff") : "#151821";
+      const x = k * cw + cw * 0.22;
+      const y = r * rh + rh * 0.2;
+      ctx.fillRect(x, y, cw * 0.56, rh * 0.55);
+      if (on) {
+        ctx.fillStyle = "rgba(0,0,0,0.25)";
+        ctx.fillRect(x + cw * 0.27, y, cw * 0.03, rh * 0.55);
+      }
+    }
+  }
+  return finish(c);
+}
+
+/** Emission for a facade: only the lit windows glow. */
+export function facadeGlowTexture(seed: number, cols = 6, rows = 4, lit = 0.55) {
+  const { c, ctx } = canvas(512, 512);
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, 512, 512);
+  const rand = seeded(seed);
+  const cw = 512 / cols;
+  const rh = 512 / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let k = 0; k < cols; k++) {
+      const on = rand() < lit;
+      const warm = rand();
+      if (!on) continue;
+      ctx.fillStyle = warm < 0.7 ? "#ffb347" : warm < 0.9 ? "#ffe9b0" : "#7cc8ff";
+      ctx.fillRect(k * cw + cw * 0.22, r * rh + rh * 0.2, cw * 0.56, rh * 0.55);
+    }
+  }
+  return finish(c);
+}
+
+/** Coloured stripes for awnings. */
+export function stripesTexture(colours: string[], n = 8) {
+  const { c, ctx } = canvas(256, 64);
+  for (let i = 0; i < n; i++) {
+    ctx.fillStyle = colours[i % colours.length];
+    ctx.fillRect((i * 256) / n, 0, 256 / n + 1, 64);
+  }
+  return finish(c);
+}
+
+/** Rickshaw art: a bright painted panel with flowers and a border, like the back of a Dhaka rickshaw. */
+export function rickshawArtTexture() {
+  const w = 512;
+  const h = 256;
+  const { c, ctx } = canvas(w, h);
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, "#1d3fa8");
+  g.addColorStop(1, "#0e1f5c");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = "#ffd23f";
+  ctx.lineWidth = 10;
+  ctx.strokeRect(12, 12, w - 24, h - 24);
+  ctx.strokeStyle = "#e63946";
+  ctx.lineWidth = 5;
+  ctx.strokeRect(26, 26, w - 52, h - 52);
+  const flower = (x: number, y: number, r: number, petal: string, mid: string) => {
+    ctx.fillStyle = petal;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.ellipse(x + Math.cos(a) * r, y + Math.sin(a) * r, r * 0.75, r * 0.45, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = mid;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.55, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  flower(110, 128, 34, "#ff4f8b", "#ffd23f");
+  flower(256, 112, 44, "#ff8c42", "#fff3b0");
+  flower(402, 128, 34, "#ff4f8b", "#ffd23f");
+  ctx.fillStyle = "#3ddc97";
+  for (const x of [176, 336]) {
+    ctx.beginPath();
+    ctx.ellipse(x, 168, 34, 12, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return finish(c);
+}
+
+/** A checked lungi for the rickshaw puller. */
+export function checksTexture() {
+  const { c, ctx } = canvas(64, 64);
+  ctx.fillStyle = "#1f5f8b";
+  ctx.fillRect(0, 0, 64, 64);
+  ctx.fillStyle = "rgba(255,255,255,0.35)";
+  for (let i = 0; i < 64; i += 16) {
+    ctx.fillRect(i, 0, 4, 64);
+    ctx.fillRect(0, i, 64, 4);
+  }
+  return finish(c, [3, 3]);
+}
+
+/** A soft round glow for lamps, fireflies and light pools on the road. */
+export function glowTexture(colour = "#ffd28a") {
+  const { c, ctx } = canvas(128, 128);
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, colour);
+  g.addColorStop(0.25, colour + "aa");
+  g.addColorStop(1, colour + "00");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  return finish(c);
+}
+
+/** A chalkboard with a few lines of chalk text. */
+export function chalkboardTexture(lines: string[]) {
+  const { c, ctx } = canvas(768, 432);
+  ctx.fillStyle = "#1d3b2c";
+  ctx.fillRect(0, 0, 768, 432);
+  ctx.strokeStyle = "#8a6a43";
+  ctx.lineWidth = 24;
+  ctx.strokeRect(0, 0, 768, 432);
+  ctx.fillStyle = "rgba(240,240,230,0.92)";
+  ctx.font = `500 46px ${families.mono}`;
+  lines.forEach((l, i) => ctx.fillText(l, 52, 110 + i * 82));
+  return finish(c);
+}

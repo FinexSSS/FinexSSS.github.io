@@ -1,0 +1,178 @@
+/**
+ * The street, in metres. x runs east, z runs south, y is up. A ring road goes round a park with
+ * a lotus pond in the middle; the projects are shops and landmarks along it.
+ */
+
+export const RING = { halfX: 58, halfZ: 38, radius: 16, width: 11 };
+export const BOUNDS = { x: 92, z: 70 };
+export const POND = { rx: 21, rz: 12 };
+
+export type PlaceKind =
+  | "repair"
+  | "stall"
+  | "painter"
+  | "depot"
+  | "garage"
+  | "archive"
+  | "university"
+  | "office"
+  | "school"
+  | "stage"
+  | "tree"
+  | "pond";
+
+export type Place = {
+  slug: string;
+  kind: PlaceKind;
+  /** Centre of the building or landmark. */
+  x: number;
+  z: number;
+  /** Direction the front faces, in radians around y (0 faces south, towards +z). */
+  facing: number;
+  /** Footprint along the street and away from it. */
+  w: number;
+  d: number;
+  h: number;
+  colour: string;
+  /** Short line on the sign and in the prompt. */
+  sign: string;
+  /** Where riding up counts as arriving, and how close you must be. */
+  anchor: { x: number; z: number; r: number };
+};
+
+const north = (x: number, rest: Omit<Place, "x" | "z" | "facing" | "anchor">): Place => ({
+  ...rest,
+  x,
+  z: -53,
+  facing: 0,
+  anchor: { x, z: -44, r: 10 },
+});
+const south = (x: number, rest: Omit<Place, "x" | "z" | "facing" | "anchor">): Place => ({
+  ...rest,
+  x,
+  z: 53,
+  facing: Math.PI,
+  anchor: { x, z: 44, r: 10 },
+});
+const east = (z: number, rest: Omit<Place, "x" | "z" | "facing" | "anchor">): Place => ({
+  ...rest,
+  x: 74,
+  z,
+  facing: -Math.PI / 2,
+  anchor: { x: 64, z, r: 10 },
+});
+const west = (z: number, rest: Omit<Place, "x" | "z" | "facing" | "anchor">): Place => ({
+  ...rest,
+  x: -74,
+  z,
+  facing: Math.PI / 2,
+  anchor: { x: -64, z, r: 10 },
+});
+
+export const PLACES: Place[] = [
+  north(-34, { slug: "uddhar", kind: "repair", w: 18, d: 11, h: 11, colour: "#2b3a4d", sign: "uddhar · card rescue" }),
+  north(0, { slug: "khichuri", kind: "stall", w: 16, d: 9, h: 6, colour: "#5a2f22", sign: "khichuri খিচুড়ি" }),
+  north(34, { slug: "jukto", kind: "painter", w: 18, d: 11, h: 13, colour: "#3d2f4f", sign: "jukto যুক্ত" }),
+  east(-14, { slug: "hypercopy", kind: "depot", w: 22, d: 12, h: 8, colour: "#2f4a3f", sign: "HyperCopy · 3.4× faster" }),
+  east(15, { slug: "roadledger", kind: "garage", w: 20, d: 12, h: 8, colour: "#4a3b26", sign: "RoadLedger · rent-a-car" }),
+  south(34, { slug: "banglaguard", kind: "archive", w: 18, d: 11, h: 14, colour: "#3a2a2a", sign: "BanglaGuard" }),
+  south(0, { slug: "advising-system", kind: "university", w: 22, d: 12, h: 12, colour: "#5b4a3a", sign: "University Advising" }),
+  south(-34, { slug: "startsmart", kind: "office", w: 18, d: 11, h: 16, colour: "#1f3b4d", sign: "StartSmart" }),
+  west(-14, { slug: "compiler-lab-guide", kind: "school", w: 18, d: 11, h: 9, colour: "#33473a", sign: "CSE420 lab" }),
+  west(15, { slug: "shared-traditions", kind: "stage", w: 16, d: 10, h: 5, colour: "#4d2a3f", sign: "Shared Traditions" }),
+  {
+    slug: "yggdrasil",
+    kind: "tree",
+    x: -38,
+    z: 0,
+    facing: 0,
+    w: 6,
+    d: 6,
+    h: 14,
+    colour: "#1d4a3f",
+    sign: "Personal Yggdrasil",
+    anchor: { x: -38, z: 0, r: 11 },
+  },
+  {
+    slug: "nishipoddo",
+    kind: "pond",
+    x: 0,
+    z: 0,
+    facing: 0,
+    w: POND.rx * 2,
+    d: POND.rz * 2,
+    h: 0,
+    colour: "#0f2a3a",
+    sign: "নিশিপদ্ম",
+    anchor: { x: 0, z: 0, r: 26 },
+  },
+];
+
+/** Points along the middle of the ring road, clockwise from the north-west corner. */
+export function ringPath(step = 4): { x: number; z: number }[] {
+  const { halfX, halfZ, radius } = RING;
+  const pts: { x: number; z: number }[] = [];
+  const corner = (cx: number, cz: number, from: number) => {
+    for (let a = 0; a <= 8; a++) {
+      const t = from + (a / 8) * (Math.PI / 2);
+      pts.push({ x: cx + Math.cos(t) * radius, z: cz + Math.sin(t) * radius });
+    }
+  };
+  const ix = halfX - radius;
+  const iz = halfZ - radius;
+  const line = (x0: number, z0: number, x1: number, z1: number) => {
+    const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / step));
+    for (let i = 1; i < n; i++) pts.push({ x: x0 + ((x1 - x0) * i) / n, z: z0 + ((z1 - z0) * i) / n });
+  };
+  corner(-ix, -iz, Math.PI);
+  line(-ix, -halfZ, ix, -halfZ);
+  corner(ix, -iz, -Math.PI / 2);
+  line(halfX, -iz, halfX, iz);
+  corner(ix, iz, 0);
+  line(ix, halfZ, -ix, halfZ);
+  corner(-ix, iz, Math.PI / 2);
+  line(-halfX, iz, -halfX, -iz);
+  return pts;
+}
+
+/** Circles you cannot ride through: buildings (as a few circles each), the pond, the tree. */
+export function obstacles(): { x: number; z: number; r: number }[] {
+  const out: { x: number; z: number; r: number }[] = [];
+  for (const p of PLACES) {
+    if (p.kind === "pond") {
+      for (let a = 0; a < 16; a++) {
+        const t = (a / 16) * Math.PI * 2;
+        out.push({ x: Math.cos(t) * (POND.rx - 4), z: Math.sin(t) * (POND.rz - 4), r: 5 });
+      }
+      out.push({ x: 0, z: 0, r: POND.rz });
+      continue;
+    }
+    if (p.kind === "tree") {
+      out.push({ x: p.x, z: p.z, r: 2.2 });
+      continue;
+    }
+    // Cover the footprint with circles along its long side.
+    const along = Math.abs(Math.sin(p.facing)) > 0.5 ? "z" : "x";
+    const n = Math.ceil(p.w / p.d) + 1;
+    for (let i = 0; i < n; i++) {
+      const t = (i / (n - 1) - 0.5) * (p.w - p.d);
+      out.push(along === "x" ? { x: p.x + t, z: p.z, r: p.d / 2 + 0.6 } : { x: p.x, z: p.z + t, r: p.d / 2 + 0.6 });
+    }
+  }
+  return out;
+}
+
+/** Hidden fireflies to catch: in alleys between shops, in the park and behind the pond. */
+export const FIREFLIES: { x: number; z: number }[] = [
+  { x: -17, z: -47 },
+  { x: 17, z: -47 },
+  { x: 66, z: 0 },
+  { x: 17, z: 47 },
+  { x: -17, z: 47 },
+  { x: -66, z: 0 },
+  { x: 30, z: -8 },
+  { x: -24, z: 16 },
+];
+
+// On the south road, heading east (forward is (sin heading, cos heading)).
+export const START = { x: -46, z: 38, heading: Math.PI / 2 };

@@ -34,7 +34,7 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
 
   return (
     <article className="mx-auto max-w-[1040px] px-5 sm:px-8">
-      <Link href="/#work" className="link mt-4 inline-flex min-h-11 items-center font-mono text-[13px] text-muted">
+      <Link href="/work/" className="link mt-4 inline-flex min-h-11 items-center font-mono text-[13px] text-muted">
         ← index
       </Link>
 
