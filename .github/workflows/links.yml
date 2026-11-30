@@ -1,6 +1,6 @@
 name: Check links
 
-# Every Monday, build the site and check each external link (live demos, repositories).
+# Every Monday, build the site and check every link: pages of the site, live demos, repositories.
 # A dead link fails the run, and GitHub emails the repository owner.
 on:
   schedule:
@@ -28,7 +28,7 @@ jobs:
           # LinkedIn answers automated requests with status 999, so it is skipped.
           args: >-
             --no-progress
-            --scheme https --scheme http
+            --root-dir ${{ github.workspace }}/out
             --exclude linkedin\.com
             --max-retries 3
             --accept 200..=299,429

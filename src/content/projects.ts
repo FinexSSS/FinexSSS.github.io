@@ -219,7 +219,7 @@ export const projects: Project[] = [
     kind: "Education",
     stack: ["React", "Vite", "Framer Motion"],
     links: [
-      { label: "Live site", href: "https://cse420lab1.vercel.app" },
+      { label: "Live site", href: "https://finexsss.github.io/CSE420-Lab-Summer26-BRACU-/" },
       { label: "Source", href: gh("CSE420-Lab-Summer26-BRACU-") },
     ],
     problem: "Compiler lab code is dense, and how an LALR(1) parser actually works is hard to see on paper.",
@@ -239,7 +239,6 @@ export const projects: Project[] = [
     kind: "Creative",
     stack: ["SvelteKit", "Three.js (Threlte)", "Supabase", "Tailwind CSS"],
     links: [
-      { label: "Live site", href: "https://yggdrasil-16-social-activity-monito.vercel.app" },
       { label: "Source", href: gh("yggdrasil-16-social-activity-monitor") },
     ],
     problem: "Activity data is usually shown as charts; this asks what it looks like as something that grows.",
