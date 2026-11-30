@@ -2,13 +2,11 @@ import Link from "next/link";
 
 export default function NotFound() {
   return (
-    <div className="mx-auto max-w-3xl px-6 py-32 text-center">
-      <p lang="bn" className="font-bangla text-6xl text-accent">
-        হারিয়ে গেছেন?
-      </p>
-      <h1 className="mt-6 font-display text-3xl font-semibold">This page doesn&apos;t exist.</h1>
-      <Link href="/" className="mt-8 inline-block text-accent underline underline-offset-4">
-        Back to the homepage
+    <div className="mx-auto max-w-[1040px] px-5 pt-20 sm:px-8">
+      <p className="font-mono text-[13px] text-faint">404</p>
+      <h1 className="mt-3 text-[2rem] font-semibold tracking-[-0.02em]">There is no page at this address.</h1>
+      <Link href="/" className="link mt-6 inline-flex min-h-11 items-center font-mono text-[13px]">
+        ← index
       </Link>
     </div>
   );

@@ -291,6 +291,81 @@ export const projects: Project[] = [
   },
 ];
 
+/** A real screenshot of the project, or a real excerpt of its output or code. */
+export type Media =
+  | { kind: "image"; src: string; width: number; height: number; alt: string; caption: string }
+  | { kind: "text"; caption: string; text: string };
+
+export const media: Record<string, Media> = {
+  uddhar: {
+    kind: "image",
+    src: "/work/uddhar.webp",
+    width: 985,
+    height: 705,
+    alt: "uddhar's window during a rescue: a grid of squares, mostly green, some amber and red, with rescued and unreadable totals below",
+    caption: "The desktop app halfway through a simulated rescue. Screenshot taken by CI on a Windows runner.",
+  },
+  khichuri: {
+    kind: "image",
+    src: "/work/khichuri.webp",
+    width: 1280,
+    height: 930,
+    alt: "khichuri's demo page converting the Banglish sentence 'ami tomake valobashi, kmn acho?' into Bangla script, word by word",
+    caption: "The live demo, running the Python package in the browser.",
+  },
+  jukto: {
+    kind: "image",
+    src: "/work/jukto.webp",
+    width: 1280,
+    height: 860,
+    alt: "jukto's page: a drop zone for a font file and a table ranking Bangla fonts by how many conjuncts they render",
+    caption: "The live site and its font leaderboard.",
+  },
+  hypercopy: {
+    kind: "text",
+    caption: "From the README: copying 160,998 files (23.96 GB), measured June 2026.",
+    text: `tool                        time
+Windows Explorer            362 s
+HyperCopy                   106 s
+HyperCopy, overwrite mode   300 s`,
+  },
+  "advising-system": {
+    kind: "text",
+    caption: "From add.php (line breaks added): a seat is checked and taken in one statement.",
+    text: `// Take a seat only if one is left, in the same
+// statement, so two students cannot both get the
+// last seat.
+$stmt = $conn->prepare(
+    "UPDATE section SET seat = seat - 1
+     WHERE section_id = ? AND seat > 0");
+$stmt->bind_param("i", $section_id);
+$stmt->execute();
+if ($stmt->affected_rows === 0) {
+    $conn->rollback();
+    return "No seats available for this section.";
+}`,
+  },
+  roadledger: {
+    kind: "image",
+    src: "/work/roadledger.webp",
+    width: 824,
+    height: 1420,
+    alt: "RoadLedger on a phone: a day's entry from Uttara to Gazipur with 5,000 taka earned, 1,200 spent on gas and a net of 3,800",
+    caption: "A day's entry in the web build. Every number is stored in paisa.",
+  },
+  "compiler-lab-guide": {
+    kind: "image",
+    src: "/work/compiler-lab-guide.webp",
+    width: 1280,
+    height: 800,
+    alt: "The CSE420 lab guide: a sidebar of lessons and an explanation of what a compiler and a lexer are",
+    caption: "The live guide.",
+  },
+};
+
 export const featured = projects.filter((p) => p.featured);
 export const more = projects.filter((p) => !p.featured);
 export const bySlug = (slug: string) => projects.find((p) => p.slug === slug);
+
+/** Two-digit position of a project in the full list, used as its number everywhere. */
+export const numberOf = (p: Project) => String(projects.indexOf(p) + 1).padStart(2, "0");

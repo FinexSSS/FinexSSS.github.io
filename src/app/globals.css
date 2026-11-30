@@ -1,47 +1,37 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #faf7f0;
-  --surface: #ffffff;
-  --text: #1d1b16;
-  --muted: #6b6457;
-  --border: #e7dfcf;
-  --accent: #a86f00;
-  --accent-soft: #fdecc8;
-  --green: #006a4e;
-  --red: #b4442f;
-  --blue: #3b5ba9;
+  --bg: #ffffff;
+  --text: #111111;
+  --muted: #555555;
+  --faint: #8a8a8a;
+  --rule: #e3e3e3;
+  --panel: #f6f6f4;
+  --accent: #c8361a;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0e0d0b;
-    --surface: #17150f;
-    --text: #f2ede3;
-    --muted: #a39b8c;
-    --border: #2b2820;
-    --accent: #f0b429;
-    --accent-soft: #3d2e10;
-    --green: #6fd3b0;
-    --red: #f08a74;
-    --blue: #9fb4f0;
+    --bg: #0e0e0e;
+    --text: #ececec;
+    --muted: #a6a6a6;
+    --faint: #767676;
+    --rule: #262626;
+    --panel: #161616;
+    --accent: #ff6a48;
   }
 }
 
 @theme inline {
   --color-bg: var(--bg);
-  --color-surface: var(--surface);
   --color-text: var(--text);
   --color-muted: var(--muted);
-  --color-border: var(--border);
+  --color-faint: var(--faint);
+  --color-rule: var(--rule);
+  --color-panel: var(--panel);
   --color-accent: var(--accent);
-  --color-accent-soft: var(--accent-soft);
-  --color-green: var(--green);
-  --color-red: var(--red);
-  --color-blue: var(--blue);
-  --font-sans: var(--font-inter), var(--font-bangla), system-ui, sans-serif;
-  --font-display: var(--font-fraunces), Georgia, serif;
-  --font-mono: var(--font-mono-face), ui-monospace, monospace;
+  --font-sans: var(--font-plex-sans), var(--font-bangla-face), system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
   --font-bangla: var(--font-bangla-face), sans-serif;
 }
 
@@ -61,40 +51,24 @@ body {
 }
 
 ::selection {
-  background: var(--accent-soft);
+  background: var(--accent);
+  color: var(--bg);
 }
 
-a:focus-visible,
-button:focus-visible {
+a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
-  border-radius: 6px;
 }
 
-/* Cards and covers come in as they scroll into view. Without JavaScript, or with reduced
-   motion, everything is simply shown. */
-@media (prefers-reduced-motion: no-preference) {
-  .reveal-pending {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-  .reveal {
-    transition:
-      opacity 0.6s ease,
-      transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
-  }
-  .reveal-pending .cover-cell {
-    opacity: 0;
-  }
-  .reveal .cover-cell {
-    transition: opacity 0.35s ease;
-    transition-delay: calc(var(--i, 0) * 9ms);
-  }
-  .reveal-pending .cover-draw {
-    stroke-dashoffset: var(--len, 600);
-  }
-  .reveal .cover-draw {
-    stroke-dasharray: var(--len, 600);
-    transition: stroke-dashoffset 1.4s cubic-bezier(0.3, 0.6, 0.2, 1) 0.2s;
-  }
+/* Links in running text: underlined, accent on hover. */
+.link {
+  text-decoration: underline;
+  text-decoration-color: var(--rule);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  transition: color 0.15s, text-decoration-color 0.15s;
+}
+.link:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
 }

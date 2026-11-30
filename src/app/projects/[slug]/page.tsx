@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import Cover, { hasCover } from "@/components/Cover";
-import { bySlug, projects } from "@/content/projects";
+import MediaBlock from "@/components/MediaBlock";
+import { bySlug, media, numberOf, projects } from "@/content/projects";
 
 export const dynamicParams = false;
 
@@ -16,108 +16,117 @@ export async function generateMetadata({ params }: PageProps<"/projects/[slug]">
   return project ? { title: project.name, description: project.tagline } : {};
 }
 
+const label = "font-mono text-[12px] uppercase tracking-[0.08em] text-faint";
+
 export default async function ProjectPage({ params }: PageProps<"/projects/[slug]">) {
   const project = bySlug((await params).slug);
   if (!project) notFound();
 
   const index = projects.indexOf(project);
   const next = projects[(index + 1) % projects.length];
+  const m = media[project.slug];
+
+  const sections: [string, string, string[] | string][] = [
+    ["1", "Why it exists", project.problem],
+    ["2", "What it does", project.built],
+    ["3", "How it works", project.decisions],
+  ];
 
   return (
-    <article className="mx-auto max-w-3xl px-6 pt-10">
-      <Link href="/#work" className="-ml-1 inline-flex min-h-11 items-center px-1 text-sm text-muted hover:text-text">
-        ← All work
+    <article className="mx-auto max-w-[1040px] px-5 sm:px-8">
+      <Link href="/#work" className="link mt-4 inline-flex min-h-11 items-center font-mono text-[13px] text-muted">
+        ← index
       </Link>
 
-      <p className="mt-10 text-xs uppercase tracking-widest text-muted">
-        {project.kind} · {project.year}
-      </p>
-      <h1 className="mt-3 font-display text-5xl font-semibold tracking-tight">
-        {project.name}
-        {project.nameBn && (
-          <span lang="bn" className="ml-3 font-bangla text-4xl font-normal text-accent">
-            {project.nameBn}
-          </span>
-        )}
-      </h1>
-      <p className="mt-4 text-xl text-muted">{project.tagline}</p>
+      <header className="mt-8 grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-4 md:grid-cols-[3rem_minmax(0,1fr)] md:gap-x-10">
+        <span className="pt-3 font-mono text-[13px] text-faint">{numberOf(project)}</span>
+        <div>
+          <h1 className="text-[2.2rem] leading-tight font-semibold tracking-[-0.02em] sm:text-[2.8rem]">
+            {project.name}
+            {project.nameBn && (
+              <span lang="bn" className="ml-3 font-bangla text-[1.6rem] font-normal text-muted sm:text-[2rem]">
+                {project.nameBn}
+              </span>
+            )}
+          </h1>
+          <p className="mt-3 max-w-[60ch] text-[1.1rem] text-muted">{project.tagline}</p>
 
-      {hasCover(project.slug) && (
-        <div className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface">
-          <Cover slug={project.slug} className="block aspect-[16/9] w-full" />
+          <dl className="mt-8 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-text pt-4 text-[15px]">
+            <dt className={label}>year</dt>
+            <dd>{project.year}</dd>
+            <dt className={label}>type</dt>
+            <dd>{project.kind}</dd>
+            <dt className={label}>built with</dt>
+            <dd>{project.stack.join(", ")}</dd>
+            {project.metric && (
+              <>
+                <dt className={label}>result</dt>
+                <dd>
+                  <span className="font-mono text-accent">{project.metric.value}</span>{" "}
+                  <span className="text-muted">{project.metric.label}</span>
+                </dd>
+              </>
+            )}
+            {project.links.length > 0 && (
+              <>
+                <dt className={label}>links</dt>
+                <dd className="flex flex-wrap gap-x-5">
+                  {project.links.map((l) => (
+                    <a key={l.href} href={l.href} className="link inline-flex min-h-11 items-center sm:min-h-0">
+                      {l.label} ↗
+                    </a>
+                  ))}
+                </dd>
+              </>
+            )}
+          </dl>
+        </div>
+      </header>
+
+      {m && (
+        <div className="mt-12 md:ml-[5.5rem]">
+          <MediaBlock media={m} />
         </div>
       )}
 
-      {project.metric && (
-        <p className="mt-8 flex flex-col gap-1 border-l-2 border-accent pl-5 sm:flex-row sm:items-baseline sm:gap-4">
-          <span className="shrink-0 whitespace-nowrap font-mono text-4xl font-medium text-accent">
-            {project.metric.value}
-          </span>
-          <span className="text-muted">{project.metric.label}</span>
-        </p>
-      )}
-
-      {project.links.length > 0 && (
-        <div className="mt-8 flex flex-wrap gap-3">
-          {project.links.map((link, i) => (
-            <a
-              key={link.href}
-              href={link.href}
-              className={
-                i === 0
-                  ? "inline-flex min-h-11 items-center rounded-full bg-text px-5 text-sm font-medium text-bg transition-opacity hover:opacity-85"
-                  : "inline-flex min-h-11 items-center rounded-full border border-border px-5 text-sm font-medium hover:border-accent"
-              }
+      <div className="mt-14 space-y-12">
+        {sections.map(([n, title, body]) =>
+          body.length === 0 ? null : (
+            <section
+              key={n}
+              className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-4 md:grid-cols-[3rem_minmax(0,1fr)] md:gap-x-10"
             >
-              {link.label} ↗
-            </a>
-          ))}
-        </div>
-      )}
-
-      <ul className="mt-8 flex flex-wrap gap-2" aria-label="Built with">
-        {project.stack.map((tech) => (
-          <li key={tech} className="rounded-full border border-border px-3 py-1 text-sm text-muted">
-            {tech}
-          </li>
-        ))}
-      </ul>
-
-      <section className="mt-14">
-        <h2 className="font-display text-2xl font-semibold">The problem</h2>
-        <p className="mt-3 leading-relaxed text-muted">{project.problem}</p>
-      </section>
-
-      <section className="mt-10">
-        <h2 className="font-display text-2xl font-semibold">What I built</h2>
-        <ul className="mt-3 list-disc space-y-2 pl-5 leading-relaxed text-muted marker:text-accent">
-          {project.built.map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-      </section>
-
-      {project.decisions.length > 0 && (
-        <section className="mt-10">
-          <h2 className="font-display text-2xl font-semibold">Decisions worth mentioning</h2>
-          <ul className="mt-3 list-disc space-y-2 pl-5 leading-relaxed text-muted marker:text-accent">
-            {project.decisions.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        </section>
-      )}
+              <span className="font-mono text-[13px] text-faint">{n}</span>
+              <div className="max-w-[68ch]">
+                <h2 className="text-[1.15rem] font-semibold">{title}</h2>
+                {typeof body === "string" ? (
+                  <p className="mt-3 text-muted">{body}</p>
+                ) : (
+                  <ul className="mt-3 space-y-3 text-muted">
+                    {body.map((item) => (
+                      <li key={item} className="grid grid-cols-[1.25rem_1fr]">
+                        <span aria-hidden="true" className="text-faint">
+                          –
+                        </span>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
+          ),
+        )}
+      </div>
 
       <Link
         href={`/projects/${next.slug}/`}
-        className="mt-16 flex items-center justify-between rounded-2xl border border-border bg-surface p-6 hover:border-accent"
+        className="group mt-20 grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-4 border-y border-rule py-6 md:grid-cols-[3rem_minmax(0,1fr)] md:gap-x-10"
       >
+        <span className="font-mono text-[13px] text-faint">{numberOf(next)}</span>
         <span>
-          <span className="block text-xs uppercase tracking-widest text-muted">Next project</span>
-          <span className="mt-1 block font-display text-xl font-semibold">{next.name}</span>
-        </span>
-        <span aria-hidden="true" className="text-2xl text-accent">
-          →
+          <span className={label}>next</span>
+          <span className="mt-1 block text-[1.2rem] font-semibold group-hover:text-accent">{next.name} →</span>
         </span>
       </Link>
     </article>
