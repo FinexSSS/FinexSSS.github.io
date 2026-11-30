@@ -23,7 +23,7 @@ export function ringBell() {
 function Intro({ onStart }: { onStart: () => void }) {
   const ui = useUi();
   return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center bg-gradient-to-b from-[#060a15]/40 via-[#060a15]/55 to-[#060a15]/85 p-5">
+    <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-gradient-to-b from-[#060a15]/40 via-[#060a15]/55 to-[#060a15]/85 p-5">
       <div className={`${glass} w-full max-w-[34rem] rounded-2xl p-7 text-[#f3ead7] sm:p-9`}>
         <p className="font-mono text-[12px] uppercase tracking-[0.18em] text-[#ffcf6e]">Dhaka, after dark</p>
         <h1 className="mt-3 text-[2.2rem] leading-tight font-semibold tracking-[-0.02em] sm:text-[2.8rem]">Shahariar Akram</h1>
@@ -228,7 +228,7 @@ function Panel() {
   return (
     <aside
       aria-label={project.name}
-      className={`${glass} absolute inset-x-0 bottom-0 z-30 max-h-[78vh] overflow-y-auto rounded-t-2xl p-6 text-[#f3ead7] sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:max-h-none sm:w-[26rem] sm:rounded-2xl`}
+      className={`${glass} pointer-events-auto absolute inset-x-0 bottom-0 z-30 max-h-[78vh] overflow-y-auto rounded-t-2xl p-6 text-[#f3ead7] sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:max-h-none sm:w-[26rem] sm:rounded-2xl`}
     >
       <div className="flex items-start justify-between gap-4">
         <p className="font-mono text-[11px] uppercase tracking-[0.16em]" style={{ color: accent }}>
