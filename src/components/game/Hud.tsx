@@ -5,10 +5,10 @@ import { useEffect, useRef, useState } from "react";
 
 import { bySlug, media } from "@/content/projects";
 
-import { bell, setMuted, wakeAudio } from "./audio";
+import { bell, setMuted, setRainSound, wakeAudio } from "./audio";
 import { accentOf } from "./Places";
 import { routeTo } from "./Scene";
-import { input, rider, setUi, unlock, useUi } from "./state";
+import { getUi, input, rider, setUi, unlock, useUi } from "./state";
 import { BOUNDS, FIREFLIES, PLACES, POND, RING } from "./world";
 
 const glass = "border border-white/10 bg-[#0b1020]/80 backdrop-blur-md shadow-[0_8px_40px_rgba(0,0,0,0.45)]";
@@ -18,50 +18,6 @@ export function ringBell() {
   bell();
   rider.bellAt = performance.now() / 1000;
   unlock("bell");
-}
-
-function Intro({ onStart }: { onStart: () => void }) {
-  const ui = useUi();
-  return (
-    <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-gradient-to-b from-[#060a15]/40 via-[#060a15]/55 to-[#060a15]/85 p-5">
-      <div className={`${glass} w-full max-w-[34rem] rounded-2xl p-7 text-[#f3ead7] sm:p-9`}>
-        <p className="font-mono text-[12px] uppercase tracking-[0.18em] text-[#ffcf6e]">Dhaka, after dark</p>
-        <h1 className="mt-3 text-[2.2rem] leading-tight font-semibold tracking-[-0.02em] sm:text-[2.8rem]">Shahariar Akram</h1>
-        <p className="mt-4 text-[1.05rem] leading-relaxed text-[#d9d2c3]">
-          Every lit shop on this street is something I built. Ride the rickshaw up to one and its story opens.
-        </p>
-        <p className="mt-4 font-mono text-[12px] leading-relaxed text-[#a9a294]">
-          <span className="hidden sm:inline">Arrow keys or W A S D to ride · H rings the bell · tap the map to ride somewhere</span>
-          <span className="sm:hidden">Drag the pad at the bottom left to ride · tap the map to ride somewhere</span>
-        </p>
-        {ui.found.length > 0 && (
-          <p className="mt-3 font-mono text-[12px] text-[#ffcf6e]">
-            Welcome back: {ui.found.length} of {PLACES.length} found.
-          </p>
-        )}
-        <div className="mt-7 flex flex-wrap items-center gap-4">
-          <button
-            type="button"
-            onClick={onStart}
-            autoFocus
-            className="min-h-12 rounded-full bg-[#ffcf6e] px-7 text-[15px] font-semibold text-[#1a1306] transition hover:bg-[#ffe0a0] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ffcf6e]"
-          >
-            Start riding
-          </button>
-          <Link href="/work/" className="inline-flex min-h-12 items-center text-[14px] text-[#d9d2c3] underline decoration-white/30 underline-offset-4 hover:text-white">
-            Show me the list instead
-          </Link>
-        </div>
-        <p className="mt-5 font-mono text-[11px] text-[#8f897c]">
-          3D models by Sketchfab artists,{" "}
-          <Link href="/work/#credits" className="underline decoration-white/25 underline-offset-2 hover:text-[#d9d2c3]">
-            credited here
-          </Link>
-          .
-        </p>
-      </div>
-    </div>
-  );
 }
 
 function Counter() {
@@ -74,6 +30,11 @@ function Counter() {
         found {ui.found.length} of {PLACES.length}
         {ui.fireflies.length > 0 && ` · ${ui.fireflies.length}/${FIREFLIES.length} fireflies`}
       </p>
+      {ui.rides > 0 && (
+        <p className="mt-0.5 font-mono text-[12px] text-[#ffcf6e]">
+          ৳{ui.earned} · {ui.rides} {ui.rides === 1 ? "ride" : "rides"}
+        </p>
+      )}
       <div className="mt-2 flex gap-1" aria-hidden="true">
         {PLACES.map((p) => (
           <span
@@ -142,6 +103,34 @@ function Minimap({ compact }: { compact: boolean }) {
           if (!isFound) {
             ctx.fillStyle = "rgba(255,255,255,0.7)";
             ctx.fillText("?", x, y + 0.5);
+          }
+        }
+        const trip = getUi().trip;
+        if (trip) {
+          const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 220);
+          if (trip.phase === "waiting") {
+            const [x, y] = toMap(trip.at.x, trip.at.z);
+            ctx.fillStyle = "#ffcf6e";
+            ctx.beginPath();
+            ctx.arc(x, y, compact ? 3.5 : 4.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = `rgba(255,207,110,${0.3 + 0.5 * pulse})`;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(x, y, (compact ? 6 : 8) + pulse * 3, 0, Math.PI * 2);
+            ctx.stroke();
+          } else {
+            const place = PLACES.find((q) => q.slug === trip.to);
+            if (place) {
+              const [x, y] = toMap(place.x, place.z);
+              ctx.strokeStyle = accentOf(place.slug);
+              ctx.globalAlpha = 0.45 + 0.55 * pulse;
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.arc(x, y, (compact ? 8 : 10) + pulse * 3, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.globalAlpha = 1;
+            }
           }
         }
         const [rx, ry] = toMap(rider.x, rider.z);
@@ -308,6 +297,43 @@ function Panel() {
   );
 }
 
+/** What the passenger says, and where they are going. */
+function TripBanner() {
+  const ui = useUi();
+  const trip = ui.trip;
+  if (ui.paid) {
+    return (
+      <div className="pointer-events-none absolute inset-x-0 top-24 z-30 flex justify-center px-4 sm:top-6" role="status">
+        <p className={`${glass} rounded-full px-5 py-2 font-mono text-[15px] font-semibold text-[#ffcf6e]`}>
+          +৳{ui.paid} <span className="font-normal text-[#d9d2c3]">· ধন্যবাদ, thank you</span>
+        </p>
+      </div>
+    );
+  }
+  if (!trip || ui.open || ui.toast) return null;
+  const project = bySlug(trip.to);
+  if (!project) return null;
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-24 z-30 flex justify-center px-4 sm:top-6" role="status">
+      {trip.phase === "waiting" ? (
+        <p className={`${glass} max-w-md rounded-full px-5 py-2 text-center text-[13px] text-[#d9d2c3]`}>
+          <span className="text-[#ffcf6e]">●</span> Someone is waving for a rickshaw. Stop beside them: they are gold on the map.
+        </p>
+      ) : (
+        <div className={`${glass} max-w-md rounded-2xl px-5 py-3 text-center text-[#f3ead7]`}>
+          <p lang="bn" className="font-bangla text-[17px]">
+            “ভাই, {project.nameBn ?? project.name} যাবেন?”
+          </p>
+          <p className="mt-1 text-[13px] text-[#a9a294]">
+            Take them to <span style={{ color: accentOf(project.slug) }}>{project.name}</span>, under the light ·{" "}
+            <span className="font-mono text-[#ffcf6e]">৳{trip.fare}</span>
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Toast() {
   const ui = useUi();
   if (!ui.toast) return null;
@@ -379,19 +405,32 @@ function TouchControls() {
   );
 }
 
-export default function Hud({ touch, narrow, onStart }: { touch: boolean; narrow: boolean; onStart: () => void }) {
+export default function Hud({
+  touch,
+  narrow,
+  onSite,
+}: {
+  touch: boolean;
+  narrow: boolean;
+  onSite: (x: number, y: number) => void;
+}) {
   // Phones and narrow windows get the small map up top, out of the way of the place prompt.
   const small = touch || narrow;
   const ui = useUi();
   const [hint, setHint] = useState(true);
   useEffect(() => {
     if (!ui.started) return;
-    const t = setTimeout(() => setHint(false), 14000);
+    const t = setTimeout(() => setHint(false), 16000);
     return () => clearTimeout(t);
   }, [ui.started]);
+  const pill = `${glass} inline-flex min-h-10 min-w-10 items-center justify-center rounded-full px-3 font-mono text-[12px] text-[#d9d2c3] sm:px-4`;
   return (
-    <div className="pointer-events-none absolute inset-0 font-sans">
-      {!ui.started && <Intro onStart={onStart} />}
+    <div
+      data-hud
+      className={`pointer-events-none absolute inset-0 font-sans transition-opacity duration-700 motion-reduce:transition-none ${
+        ui.started ? "opacity-100 delay-[1500ms] motion-reduce:delay-0" : "opacity-0"
+      }`}
+    >
       {ui.started && (
         <>
           <div className="absolute top-4 left-4 z-20">
@@ -405,16 +444,31 @@ export default function Hud({ touch, narrow, onStart }: { touch: boolean; narrow
                   setMuted(ui.sound);
                   setUi({ sound: !ui.sound });
                 }}
-                className={`${glass} min-h-10 min-w-10 rounded-full px-3 font-mono text-[12px] text-[#d9d2c3] sm:px-4`}
+                className={pill}
                 aria-pressed={ui.sound}
                 aria-label={ui.sound ? "Sound on" : "Sound off"}
               >
                 <span className="sm:hidden">{ui.sound ? "🔊" : "🔇"}</span>
                 <span className="hidden sm:inline">sound {ui.sound ? "on" : "off"}</span>
               </button>
-              <Link href="/work/" className={`${glass} inline-flex min-h-10 items-center rounded-full px-3 font-mono text-[12px] text-[#d9d2c3] sm:px-4`}>
-                list<span className="hidden sm:inline">&nbsp;view</span>
-              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  const rain = !ui.rain;
+                  setUi({ rain });
+                  setRainSound(rain);
+                  if (rain) unlock("rain");
+                }}
+                className={pill}
+                aria-pressed={ui.rain}
+                aria-label={ui.rain ? "Stop the rain" : "Make it rain"}
+              >
+                <span className="sm:hidden">{ui.rain ? "🌧" : "☁"}</span>
+                <span className="hidden sm:inline">{ui.rain ? "rain on" : "rain"}</span>
+              </button>
+              <button type="button" onClick={(e) => onSite(e.clientX, e.clientY)} className={pill}>
+                site<span className="hidden sm:inline">&nbsp;view</span>
+              </button>
             </div>
             {small && <Minimap compact />}
           </div>
@@ -424,11 +478,14 @@ export default function Hud({ touch, narrow, onStart }: { touch: boolean; narrow
             </div>
           )}
           {!small && hint && (
-            <p className="absolute bottom-5 left-5 z-10 font-mono text-[12px] text-[#a9a294]">
+            <p className="absolute bottom-5 left-5 z-10 max-w-[34rem] font-mono text-[12px] leading-relaxed text-[#a9a294]">
               arrows / W A S D ride · H bell · E look · Esc close
+              <br />
+              stop beside someone waving to give them a ride
             </p>
           )}
           {touch && !ui.open && <TouchControls />}
+          <TripBanner />
           <Prompt />
           <Panel />
           <Toast />

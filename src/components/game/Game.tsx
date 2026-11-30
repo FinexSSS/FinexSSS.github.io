@@ -1,10 +1,11 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { chime, fanfare, setMuted, sparkle, wakeAudio } from "./audio";
+import { chime, coins, fanfare, setCitySound, setMuted, sparkle, wakeAudio } from "./audio";
 import Hud, { ringBell } from "./Hud";
+import { preloadFirstModels } from "./Models";
+import { guessTier, startTier } from "./quality";
 import Scene, { type SceneEvents } from "./Scene";
 import { getUi, input, photo, rider, setOnUnlock, setUi } from "./state";
 import { prepareFonts } from "./textures";
@@ -24,21 +25,60 @@ function measureLayout() {
 
 const RIDE_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD", "Space"]);
 
-export default function Game() {
-  // This component only ever renders in the browser (see GameLoader), so it can look at window.
-  const [status, setStatus] = useState<"loading" | "ready" | "nogl">(() => (webglWorks() ? "loading" : "nogl"));
+/** Start the ride: audio was woken by the click that chose riding; the camera's opening move begins now. */
+function begin() {
+  wakeAudio();
+  setMuted(!getUi().sound);
+  setCitySound(true);
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  rider.startedAt = performance.now() / 1000 - (reduce ? 10 : 0);
+  setUi({ started: true });
+}
+
+/**
+ * The street. Only ever rendered in the browser (see GameLoader). `onReady` fires when the first
+ * frame can be shown, so the page can fade from the photo to the live street; `onSite` asks the
+ * page to go to the site view.
+ */
+export default function Game({ onReady, onSite }: { onReady: () => void; onSite: (x: number, y: number) => void }) {
+  const [status, setStatus] = useState<"loading" | "ready" | "nogl">(() => {
+    if (!webglWorks()) return "nogl";
+    startTier(guessTier());
+    preloadFirstModels();
+    return "loading";
+  });
+  // Start once the first models are in, or after a while anyway on a slow connection.
+  const started = useRef(false);
+  const go = useCallback(() => {
+    if (started.current) return;
+    started.current = true;
+    // Two frames for the first picture to land.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        begin();
+        onReady();
+      }),
+    );
+  }, [onReady]);
   const [layout, setLayout] = useState(measureLayout);
 
   useEffect(() => {
     const onResize = () => setLayout(measureLayout());
     window.addEventListener("resize", onResize);
-    if (status === "loading") void prepareFonts().then(() => setStatus("ready"));
-    return () => window.removeEventListener("resize", onResize);
-  }, [status]);
+    if (status === "loading") {
+      void prepareFonts().then(() => setStatus("ready"));
+    }
+    const slow = status === "ready" ? setTimeout(go, 9000) : undefined;
+    return () => {
+      window.removeEventListener("resize", onResize);
+      clearTimeout(slow);
+    };
+  }, [status, go]);
 
   useEffect(() => {
     // Development aid: ?photo exposes the camera and rider to scripts taking screenshots.
-    if (new URLSearchParams(window.location.search).has("photo")) Object.assign(window, { __photo: { photo, rider } });
+    if (new URLSearchParams(window.location.search).has("photo")) Object.assign(window, { __photo: { photo, rider, getUi, setUi } });
+    return () => setCitySound(false);
   }, []);
 
   useEffect(() => {
@@ -46,6 +86,8 @@ export default function Game() {
     const down = (e: KeyboardEvent) => {
       const ui = getUi();
       if (!ui.started) return;
+      // Opened straight from a link, audio may still be waiting for a first key press.
+      wakeAudio();
       if (RIDE_KEYS.has(e.code)) {
         e.preventDefault();
         input.keys.add(e.code);
@@ -66,25 +108,24 @@ export default function Game() {
     };
   }, []);
 
-  const events: SceneEvents = useMemo(() => ({ found: () => chime(), firefly: () => sparkle() }), []);
-
-  const start = () => {
-    wakeAudio();
-    setMuted(!getUi().sound);
-    setUi({ started: true });
-  };
+  const events: SceneEvents = useMemo(
+    () => ({ found: () => chime(), firefly: () => sparkle(), board: () => chime(), paid: () => coins() }),
+    [],
+  );
 
   if (status === "nogl") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#060a15] p-6 text-[#f3ead7]">
+      <div className="fixed inset-0 z-10 flex items-center justify-center bg-[#060a15] p-6 text-[#f3ead7]">
         <div className="max-w-md">
-          <h1 className="text-[2rem] font-semibold">Shahariar Akram</h1>
-          <p className="mt-3 text-[#d9d2c3]">
-            This page is a small 3D street to ride through, but your browser cannot show 3D graphics here.
-          </p>
-          <Link href="/work/" className="mt-6 inline-flex min-h-12 items-center rounded-full bg-[#ffcf6e] px-6 font-semibold text-[#1a1306]">
-            See the projects as a list
-          </Link>
+          <p className="font-display text-[2rem] font-semibold">The street needs 3D graphics</p>
+          <p className="mt-3 text-[#d9d2c3]">This browser cannot show them here, but every project is on the site.</p>
+          <button
+            type="button"
+            onClick={(e) => onSite(e.clientX, e.clientY)}
+            className="mt-6 inline-flex min-h-12 items-center rounded-full bg-[#ffcf6e] px-6 font-semibold text-[#1a1306]"
+          >
+            Go to the site
+          </button>
         </div>
       </div>
     );
@@ -92,14 +133,8 @@ export default function Game() {
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-[#060a15]">
-      {status === "ready" ? (
-        <Scene events={events} wide={layout.wide} />
-      ) : (
-        <p className="absolute inset-0 flex items-center justify-center font-mono text-[13px] text-[#a9a294]">
-          lighting the street…
-        </p>
-      )}
-      <Hud touch={layout.touch} narrow={!layout.wide} onStart={start} />
+      {status === "ready" && <Scene events={events} wide={layout.wide} onLoaded={go} />}
+      <Hud touch={layout.touch} narrow={!layout.wide} onSite={onSite} />
     </div>
   );
 }

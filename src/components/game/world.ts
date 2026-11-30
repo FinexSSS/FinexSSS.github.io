@@ -135,32 +135,6 @@ export function ringPath(step = 4): { x: number; z: number }[] {
   return pts;
 }
 
-/** Circles you cannot ride through: buildings (as a few circles each), the pond, the tree. */
-export function obstacles(): { x: number; z: number; r: number }[] {
-  const out: { x: number; z: number; r: number }[] = [];
-  for (const p of PLACES) {
-    if (p.kind === "pond") {
-      for (let a = 0; a < 16; a++) {
-        const t = (a / 16) * Math.PI * 2;
-        out.push({ x: Math.cos(t) * (POND.rx - 4), z: Math.sin(t) * (POND.rz - 4), r: 5 });
-      }
-      out.push({ x: 0, z: 0, r: POND.rz });
-      continue;
-    }
-    if (p.kind === "tree") {
-      out.push({ x: p.x, z: p.z, r: 2.2 });
-      continue;
-    }
-    // Cover the footprint with circles along its long side.
-    const along = Math.abs(Math.sin(p.facing)) > 0.5 ? "z" : "x";
-    const n = Math.ceil(p.w / p.d) + 1;
-    for (let i = 0; i < n; i++) {
-      const t = (i / (n - 1) - 0.5) * (p.w - p.d);
-      out.push(along === "x" ? { x: p.x + t, z: p.z, r: p.d / 2 + 0.6 } : { x: p.x, z: p.z + t, r: p.d / 2 + 0.6 });
-    }
-  }
-  return out;
-}
 
 /** Hidden fireflies to catch: in alleys between shops, in the park and behind the pond. */
 export const FIREFLIES: { x: number; z: number }[] = [

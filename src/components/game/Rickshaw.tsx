@@ -5,7 +5,7 @@ import { Suspense, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { ContactShadow, RealRickshaw, WHEEL_RADIUS } from "./Models";
-import { rider } from "./state";
+import { photo, rider } from "./state";
 import { checksTexture, glowTexture, rickshawArtTexture } from "./textures";
 
 const WHEEL = 0.36;
@@ -151,7 +151,7 @@ export default function Rickshaw() {
     if (!g) return;
     g.position.set(rider.x, 0, rider.z);
     g.rotation.y = rider.heading;
-    spin.current += (rider.speed * dt) / WHEEL_RADIUS;
+    spin.current = photo.on && photo.spin !== null ? photo.spin : spin.current + (rider.speed * dt) / WHEEL_RADIUS;
     const t = clock.elapsedTime;
     const ringing = t - rider.bellAt < 0.45;
     if (body.current) {

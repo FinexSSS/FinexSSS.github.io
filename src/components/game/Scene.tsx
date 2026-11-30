@@ -1,20 +1,25 @@
 "use client";
 
 import { Bloom, EffectComposer, N8AO, ToneMapping, Vignette } from "@react-three/postprocessing";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ToneMappingMode } from "postprocessing";
 import { Suspense, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
-import { FLEET, KIND_SIZE, NightReflections, poleSpots, PolesAndWires, VehicleBody } from "./Models";
+import { horn } from "./audio";
+import { FirstModelsLoaded, FLEET, KIND_SIZE, NightReflections, PolesAndWires, VehicleBody } from "./Models";
+import { PassengerFigure, TripDirector, type TripEvents } from "./Passenger";
 import { LightPool, PlaceView } from "./Places";
+import { getTier, initialTier, SETTINGS, stepDown, type Tier, useTier } from "./quality";
+import Rain from "./Rain";
 import Rickshaw from "./Rickshaw";
+import { LAMP_SPOTS, pushOut, SOLIDS, TREE_SPOTS } from "./solids";
 import { catchFirefly, getUi, input, markFound, photo, rider, setUi, unlock } from "./state";
 import { facadeGlowTexture, facadeTexture, glowTexture, seeded } from "./textures";
-import { BOUNDS, FIREFLIES, obstacles, PLACES, POND, RING, ringPath } from "./world";
+import { BOUNDS, FIREFLIES, PLACES, POND, RING, ringPath } from "./world";
 
 /** Sound hooks the overlay provides. */
-export type SceneEvents = { found: (slug: string) => void; firefly: () => void };
+export type SceneEvents = TripEvents & { found: (slug: string) => void; firefly: () => void };
 
 function roundedRect(halfX: number, halfZ: number, r: number) {
   const s = new THREE.Shape();
@@ -30,6 +35,8 @@ function roundedRect(halfX: number, halfZ: number, r: number) {
   return s;
 }
 
+
+/** Road, footpath and park. The road darkens and shines when it rains. */
 function Ground() {
   const { halfX, halfZ, radius, width } = RING;
   const road = useMemo(() => {
@@ -47,6 +54,9 @@ function Ground() {
     [halfX, halfZ, radius, width],
   );
   const dashes = useRef<THREE.InstancedMesh>(null);
+  const roadMat = useRef<THREE.MeshStandardMaterial>(null);
+  const walkMat = useRef<THREE.MeshStandardMaterial>(null);
+  const wet = useRef(0);
   const path = useMemo(() => ringPath(5), []);
   useLayoutEffect(() => {
     const m = new THREE.Matrix4();
@@ -59,6 +69,19 @@ function Ground() {
     });
     if (dashes.current) dashes.current.instanceMatrix.needsUpdate = true;
   }, [path]);
+  useFrame((_, dt) => {
+    wet.current += ((getUi().rain ? 1 : 0) - wet.current) * Math.min(1, dt * 0.35);
+    const w = wet.current;
+    if (roadMat.current) {
+      roadMat.current.roughness = 0.75 - 0.55 * w;
+      roadMat.current.metalness = 0.15 + 0.4 * w;
+      roadMat.current.color.lerpColors(DRY_ROAD, WET_ROAD, w);
+    }
+    if (walkMat.current) {
+      walkMat.current.roughness = 1 - 0.5 * w;
+      walkMat.current.color.lerpColors(DRY_WALK, WET_WALK, w);
+    }
+  });
   return (
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]}>
@@ -66,10 +89,10 @@ function Ground() {
         <meshStandardMaterial color="#0c1016" roughness={1} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} geometry={walk}>
-        <meshStandardMaterial color="#1c2029" roughness={1} />
+        <meshStandardMaterial ref={walkMat} color={DRY_WALK} roughness={1} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]} geometry={road}>
-        <meshStandardMaterial color="#1a1d23" roughness={0.75} metalness={0.15} />
+        <meshStandardMaterial ref={roadMat} color={DRY_ROAD} roughness={0.75} metalness={0.15} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]} geometry={park}>
         <meshStandardMaterial color="#0f2418" roughness={1} />
@@ -83,29 +106,14 @@ function Ground() {
   );
 }
 
+const DRY_ROAD = new THREE.Color("#1a1d23");
+const WET_ROAD = new THREE.Color("#0f1115");
+const DRY_WALK = new THREE.Color("#1c2029");
+const WET_WALK = new THREE.Color("#14171d");
+
 /** Street lamps along the outside of the ring: poles, heads and their glow, all instanced. */
 function Lamps() {
-  const spots = useMemo(() => {
-    const out: { x: number; z: number }[] = [];
-    const path = ringPath(16);
-    path.forEach((p, i) => {
-      // Step out from the road along the normal that points away from the park.
-      const a = path[(i - 1 + path.length) % path.length];
-      const b = path[(i + 1) % path.length];
-      let nx = b.z - a.z;
-      let nz = -(b.x - a.x);
-      const len = Math.hypot(nx, nz) || 1;
-      nx /= len;
-      nz /= len;
-      if (nx * p.x + nz * p.z < 0) {
-        nx = -nx;
-        nz = -nz;
-      }
-      const off = RING.width / 2 + 1.8;
-      out.push({ x: p.x + nx * off, z: p.z + nz * off });
-    });
-    return out;
-  }, []);
+  const spots = LAMP_SPOTS;
   const poles = useRef<THREE.InstancedMesh>(null);
   const heads = useRef<THREE.InstancedMesh>(null);
   const glow = useMemo(() => glowTexture("#ffcf8a"), []);
@@ -146,21 +154,7 @@ function Lamps() {
 
 /** Trees round the park, instanced. */
 function Trees() {
-  const spots = useMemo(() => {
-    const rand = seeded(21);
-    const out: { x: number; z: number; s: number }[] = [];
-    const innerX = RING.halfX - RING.width / 2 - 3;
-    const innerZ = RING.halfZ - RING.width / 2 - 3;
-    while (out.length < 46) {
-      const x = (rand() * 2 - 1) * innerX;
-      const z = (rand() * 2 - 1) * innerZ;
-      const inPond = (x / (POND.rx + 5)) ** 2 + (z / (POND.rz + 5)) ** 2 < 1;
-      const nearTree = Math.hypot(x + 38, z) < 9;
-      const onPath = Math.abs(z) < 2.5 || Math.abs(x) < 2.5;
-      if (!inPond && !nearTree && !onPath) out.push({ x, z, s: 0.8 + rand() * 0.7 });
-    }
-    return out;
-  }, []);
+  const spots = TREE_SPOTS;
   const trunks = useRef<THREE.InstancedMesh>(null);
   const crowns = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
@@ -186,6 +180,320 @@ function Trees() {
       </instancedMesh>
     </group>
   );
+}
+
+/** The two lanes: keep left, as in Bangladesh, at a Dhaka evening crawl. */
+const LANES = [
+  { offset: -2.7, speed: 0.0125 },
+  { offset: 2.7, speed: 0.0105 },
+];
+
+/** Where each vehicle is this frame, as circles along its length, so the rickshaw bumps into them. */
+const TRAFFIC_BODIES: { x: number; z: number; r: number }[] = [];
+
+const HORN: Record<(typeof FLEET)[number]["kind"], "cng" | "car" | "truck"> = {
+  cng: "cng",
+  corolla: "car",
+  hiace: "car",
+  lorry: "truck",
+  truck: "truck",
+};
+
+/** A green CNG drawn from boxes, shown until the real models arrive. */
+function BoxCng() {
+  return (
+    <group>
+      <mesh position={[0, 0.95, 0]}>
+        <boxGeometry args={[1.4, 1.2, 2.4]} />
+        <meshStandardMaterial color="#1f7a3a" roughness={0.6} />
+      </mesh>
+      <mesh position={[0, 1.7, -0.1]}>
+        <boxGeometry args={[1.45, 0.25, 2.2]} />
+        <meshStandardMaterial color="#111" />
+      </mesh>
+    </group>
+  );
+}
+
+/** Dhaka traffic doing laps of the ring. Each vehicle slows behind the one ahead, and behind the
+ * rickshaw, and honks at it, the way Dhaka traffic does. */
+function Traffic({ fleet }: { fleet: typeof FLEET }) {
+  const path = useMemo(() => ringPath(2), []);
+  const total = path.length * 2;
+  const cars = useRef<(THREE.Group | null)[]>([]);
+  const sim = useRef(fleet.map((v) => ({ u: v.start, pace: 1, honked: -99 })));
+  useFrame(({ clock }, rawDt) => {
+    const dt = Math.min(rawDt, 0.05);
+    const t = clock.elapsedTime;
+    const s = sim.current;
+    const started = getUi().started;
+    TRAFFIC_BODIES.length = 0;
+    fleet.forEach((v, i) => {
+      const g = cars.current[i];
+      if (!g) return;
+      const lane = LANES[v.lane];
+      const dir = lane.offset > 0 ? -1 : 1;
+      const size = KIND_SIZE[v.kind];
+      // Room to the next vehicle ahead in this lane.
+      let gap = Infinity;
+      fleet.forEach((w, j) => {
+        if (j === i || w.lane !== v.lane) return;
+        const du = (((dir * (s[j].u - s[i].u)) % 1) + 1) % 1;
+        gap = Math.min(gap, du * total - (size.l + KIND_SIZE[w.kind].l) / 2);
+      });
+      const f = s[i].u * path.length;
+      const a = path[Math.floor(f) % path.length];
+      const b = path[(Math.floor(f) + 1) % path.length];
+      const k = f - Math.floor(f);
+      const x = a.x + (b.x - a.x) * k;
+      const z = a.z + (b.z - a.z) * k;
+      const heading = Math.atan2(b.x - a.x, b.z - a.z) + (dir < 0 ? Math.PI : 0);
+      // Keep to a lane: step sideways from the middle of the road.
+      const px = x + Math.cos(heading) * lane.offset * dir;
+      const pz = z - Math.sin(heading) * lane.offset * dir;
+      // Is the rickshaw in the way?
+      const dx = rider.x - px;
+      const dz = rider.z - pz;
+      const along = dx * Math.sin(heading) + dz * Math.cos(heading);
+      const across = dx * Math.cos(heading) - dz * Math.sin(heading);
+      const riderGap = along > 0 && Math.abs(across) < 2.3 ? along - size.l / 2 - 1.5 : Infinity;
+      const room = Math.min(gap, riderGap);
+      const want = room < 1.2 ? 0 : room < 9 ? (room - 1.2) / 7.8 : 1;
+      s[i].pace += (want - s[i].pace) * Math.min(1, dt * (want < s[i].pace ? 5 : 1.1));
+      if (started && riderGap < 7 && t - s[i].honked > 4.5) {
+        s[i].honked = t;
+        horn(HORN[v.kind], 1 - Math.hypot(dx, dz) / 30);
+      }
+      s[i].u = (((s[i].u + dir * lane.speed * s[i].pace * dt) % 1) + 1) % 1;
+      g.position.set(px, 0, pz);
+      g.rotation.y = heading;
+      const n = Math.max(1, Math.round(size.l / size.w));
+      for (let j = 0; j < n; j++) {
+        const at = ((j + 0.5) / n - 0.5) * (size.l - size.w * 0.6);
+        TRAFFIC_BODIES.push({ x: px + Math.sin(heading) * at, z: pz + Math.cos(heading) * at, r: size.w / 2 });
+      }
+    });
+  });
+  return (
+    <group>
+      {fleet.map((v, i) => (
+        <group key={i} ref={(el) => void (cars.current[i] = el)}>
+          <Suspense fallback={<BoxCng />}>
+            <VehicleBody kind={v.kind} />
+          </Suspense>
+          <LightPool x={0} z={KIND_SIZE[v.kind].l / 2 + 3.5} size={8} colour="#fff1c2" opacity={0.32} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Rain thickens the night: the fog closes in and turns a little blue. */
+function Weather() {
+  const wet = useRef(0);
+  useFrame(({ scene }, dt) => {
+    wet.current += ((getUi().rain ? 1 : 0) - wet.current) * Math.min(1, dt * 0.35);
+    const fog = scene.fog as THREE.Fog | null;
+    if (!fog) return;
+    fog.near = 45 - 25 * wet.current;
+    fog.far = 230 - 100 * wet.current;
+    fog.color.lerpColors(NIGHT_FOG, RAIN_FOG, wet.current);
+  });
+  return null;
+}
+
+const NIGHT_FOG = new THREE.Color("#0a1020");
+const RAIN_FOG = new THREE.Color("#121a28");
+
+// The rickshaw collides as three circles along its length: front wheel, middle and back.
+const PROBES = [0.85, 0, -0.85];
+
+/** Riding: input, a little physics, collisions, arriving at places, and the camera. */
+function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
+  const stillNear = useRef({ slug: "", time: 0, dismissed: "" });
+  const look = useMemo(() => new THREE.Vector3(), []);
+  const crane = useMemo(() => ({ pos: new THREE.Vector3(), look: new THREE.Vector3(), follow: new THREE.Vector3() }), []);
+
+  useFrame(({ camera }, rawDt) => {
+    const dt = Math.min(rawDt, 0.05);
+    const ui = getUi();
+    const k = input.keys;
+    const manualThrottle =
+      (k.has("ArrowUp") || k.has("KeyW") ? 1 : 0) - (k.has("ArrowDown") || k.has("KeyS") ? 1 : 0) + input.stick.y;
+    const manualSteer =
+      (k.has("ArrowLeft") || k.has("KeyA") ? 1 : 0) - (k.has("ArrowRight") || k.has("KeyD") ? 1 : 0) - input.stick.x;
+    let throttle = ui.started && !ui.open ? THREE.MathUtils.clamp(manualThrottle, -1, 1) : 0;
+    let steer = ui.started && !ui.open ? THREE.MathUtils.clamp(manualSteer, -1, 1) : 0;
+
+    if (throttle !== 0 || steer !== 0) rider.route = [];
+    if (rider.route.length && ui.started && !ui.open) {
+      const next = rider.route[0];
+      const dx = next.x - rider.x;
+      const dz = next.z - rider.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < (rider.route.length > 1 ? 4.5 : 2.5)) rider.route.shift();
+      const want = Math.atan2(dx, dz);
+      const diff = Math.atan2(Math.sin(want - rider.heading), Math.cos(want - rider.heading));
+      steer = THREE.MathUtils.clamp(diff * 2.2, -1, 1);
+      throttle = rider.route.length <= 1 && dist < 8 ? 0.35 : Math.abs(diff) > 1.2 ? 0.4 : 1;
+    }
+
+    // Speed: pedal power, drag, and a gentle brake when nothing is pressed.
+    const max = 12.5;
+    rider.speed += throttle * (throttle > 0 ? 7 : 9) * dt;
+    rider.speed -= rider.speed * (throttle === 0 ? 1.6 : 0.35) * dt;
+    rider.speed = THREE.MathUtils.clamp(rider.speed, -4, max);
+    if (Math.abs(rider.speed) < 0.02 && throttle === 0) rider.speed = 0;
+    const grip = Math.min(1, Math.abs(rider.speed) / 3.5) * Math.sign(rider.speed || 1);
+    rider.heading += steer * 1.9 * grip * dt;
+    rider.lean = THREE.MathUtils.lerp(rider.lean, steer * Math.min(1, Math.abs(rider.speed) / 6), 0.15);
+
+    let nx = rider.x + Math.sin(rider.heading) * rider.speed * dt;
+    let nz = rider.z + Math.cos(rider.heading) * rider.speed * dt;
+    let hit = false;
+    for (const off of PROBES) {
+      const fx = Math.sin(rider.heading) * off;
+      const fz = Math.cos(rider.heading) * off;
+      for (const list of [SOLIDS, TRAFFIC_BODIES]) {
+        const r = pushOut(nx + fx, nz + fz, 0.62, list);
+        if (r.hit) {
+          nx = r.x - fx;
+          nz = r.z - fz;
+          hit = true;
+        }
+      }
+    }
+    if (hit) rider.speed *= 0.55;
+    nx = THREE.MathUtils.clamp(nx, -BOUNDS.x, BOUNDS.x);
+    nz = THREE.MathUtils.clamp(nz, -BOUNDS.z, BOUNDS.z);
+    rider.distance += Math.hypot(nx - rider.x, nz - rider.z);
+    rider.x = nx;
+    rider.z = nz;
+    if (rider.distance > 1000) unlock("distance");
+
+    // Arriving somewhere.
+    let near: string | null = null;
+    for (const p of PLACES) {
+      if (Math.hypot(rider.x - p.anchor.x, rider.z - p.anchor.z) < p.anchor.r) {
+        near = p.slug;
+        break;
+      }
+    }
+    if (near !== ui.near) setUi({ near });
+    if (near && ui.started && markFound(near)) events.found(near);
+    const s = stillNear.current;
+    if (!near) {
+      s.slug = "";
+      s.dismissed = "";
+    } else if (near !== s.slug) {
+      s.slug = near;
+      s.time = 0;
+    } else if (!ui.open && Math.abs(rider.speed) < 1 && s.dismissed !== near) {
+      s.time += dt;
+      if (s.time > 0.7) {
+        s.dismissed = near;
+        setUi({ open: near });
+      }
+    }
+
+    if (photo.on) {
+      camera.position.set(photo.x, photo.y, photo.z);
+      camera.lookAt(photo.lx, photo.ly, photo.lz);
+      return;
+    }
+    // Camera: behind and above, eased, a little higher and further on narrow screens.
+    const fx = Math.sin(rider.heading);
+    const fz = Math.cos(rider.heading);
+    const back = wide ? 10 : 13;
+    const up = wide ? 5.2 : 7;
+    const cx = rider.x - fx * back;
+    const cz = rider.z - fz * back;
+    look.set(rider.x + fx * 5, 1.4, rider.z + fz * 5);
+    // The opening shot: from high over the street, swooping down behind the rickshaw.
+    const since = rider.startedAt < 0 ? 0 : performance.now() / 1000 - rider.startedAt;
+    const intro = Math.min(1, since / 2.8);
+    if (intro < 1) {
+      const e = 1 - (1 - intro) ** 3;
+      crane.pos.set(rider.x - fx * 24 + fz * 20, 26, rider.z - fz * 24 - fx * 20);
+      crane.look.set(rider.x + fx * 18, 0, rider.z + fz * 18);
+      camera.position.lerpVectors(crane.pos, crane.follow.set(cx, up, cz), e);
+      camera.lookAt(crane.look.lerp(look, e));
+      return;
+    }
+    const ease = 1 - Math.exp(-dt * 3);
+    camera.position.x += (cx - camera.position.x) * ease;
+    camera.position.y += (up - camera.position.y) * ease;
+    camera.position.z += (cz - camera.position.z) * ease;
+    camera.lookAt(look);
+  });
+  return null;
+}
+
+/** Light that glows past its edges, filmic colour and darker corners, by device: ambient occlusion
+ * (soft shadow where things meet) on strong ones, bloom on most, nothing extra on weak ones. */
+function Effects() {
+  const tier = useTier();
+  const s = SETTINGS[tier];
+  if (!s.bloom) return null;
+  if (s.ao) {
+    return (
+      <EffectComposer multisampling={s.msaa}>
+        <N8AO halfRes aoRadius={1.6} intensity={2.4} distanceFalloff={0.8} />
+        <Bloom mipmapBlur luminanceThreshold={0.72} luminanceSmoothing={0.2} intensity={0.9} radius={0.72} />
+        <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+        <Vignette offset={0.3} darkness={0.55} />
+      </EffectComposer>
+    );
+  }
+  return (
+    <EffectComposer multisampling={0}>
+      <Bloom mipmapBlur luminanceThreshold={0.72} luminanceSmoothing={0.2} intensity={0.8} radius={0.7} />
+      <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+      <Vignette offset={0.3} darkness={0.5} />
+    </EffectComposer>
+  );
+}
+
+/** If the frame rate stays low, draw less: fewer effects and fewer pixels. Never steps back up,
+ * so the picture does not flicker between settings. */
+function PerfWatch() {
+  const setDpr = useThree((st) => st.setDpr);
+  const acc = useRef({ frames: 0, time: 0, warm: 0, slow: 0 });
+  useFrame((_, dt) => {
+    const a = acc.current;
+    if (dt > 0.25) {
+      // A tab switch or a hitch, not the steady frame rate.
+      a.frames = 0;
+      a.time = 0;
+      return;
+    }
+    a.warm += dt;
+    if (a.warm < 5) return;
+    a.frames += 1;
+    a.time += dt;
+    if (a.time < 2) return;
+    const fps = a.frames / a.time;
+    a.frames = 0;
+    a.time = 0;
+    if (fps >= 42) {
+      a.slow = 0;
+      return;
+    }
+    a.slow += 1;
+    if (a.slow >= 2 && stepDown()) {
+      setDpr(Math.min(window.devicePixelRatio, SETTINGS[getTier()].dpr));
+      a.slow = 0;
+      a.warm = 0;
+    }
+  });
+  return null;
+}
+
+/** Which vehicles drive, by device: all nine on strong ones, fewer and no big lorry on weak ones. */
+function fleetFor(tier: Tier) {
+  if (tier === "high") return FLEET;
+  if (tier === "mid") return FLEET.filter((_, i) => i % 3 !== 2);
+  return FLEET.filter((v, i) => i % 2 === 0 && v.kind !== "lorry");
 }
 
 /** The city beyond: tall blocks with lit windows, instanced and fogged. */
@@ -228,6 +536,7 @@ function Skyline() {
   );
 }
 
+
 function Sky() {
   const stars = useMemo(() => {
     const rand = seeded(9);
@@ -258,6 +567,7 @@ function Sky() {
     </group>
   );
 }
+
 
 /** Fireflies hiding round the street. Caught ones are gone. */
 function Fireflies({ events }: { events: SceneEvents }) {
@@ -290,78 +600,6 @@ function Fireflies({ events }: { events: SceneEvents }) {
   );
 }
 
-/** The two lanes: keep left, as in Bangladesh, at a Dhaka evening crawl. */
-const LANES = [
-  { offset: -2.7, speed: 0.0125 },
-  { offset: 2.7, speed: 0.0105 },
-];
-
-/** Where each vehicle is this frame, as circles along its length, so the rickshaw bumps into them. */
-const TRAFFIC_BODIES: { x: number; z: number; r: number }[] = [];
-
-/** A green CNG drawn from boxes, shown until the real models arrive. */
-function BoxCng() {
-  return (
-    <group>
-      <mesh position={[0, 0.95, 0]}>
-        <boxGeometry args={[1.4, 1.2, 2.4]} />
-        <meshStandardMaterial color="#1f7a3a" roughness={0.6} />
-      </mesh>
-      <mesh position={[0, 1.7, -0.1]}>
-        <boxGeometry args={[1.45, 0.25, 2.2]} />
-        <meshStandardMaterial color="#111" />
-      </mesh>
-    </group>
-  );
-}
-
-/** Dhaka traffic doing laps of the ring: CNGs, Corollas, a microbus and two painted trucks. */
-function Traffic({ wide }: { wide: boolean }) {
-  const path = useMemo(() => ringPath(2), []);
-  const fleet = useMemo(() => (wide ? FLEET : FLEET.filter((_, i) => i % 2 === 0)), [wide]);
-  const cars = useRef<(THREE.Group | null)[]>([]);
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
-    TRAFFIC_BODIES.length = 0;
-    fleet.forEach((v, i) => {
-      const g = cars.current[i];
-      if (!g) return;
-      const lane = LANES[v.lane];
-      const dir = lane.offset > 0 ? -1 : 1;
-      const u = (((v.start + dir * t * lane.speed) % 1) + 1) % 1;
-      const f = u * path.length;
-      const a = path[Math.floor(f) % path.length];
-      const b = path[(Math.floor(f) + 1) % path.length];
-      const k = f - Math.floor(f);
-      const x = a.x + (b.x - a.x) * k;
-      const z = a.z + (b.z - a.z) * k;
-      const heading = Math.atan2(b.x - a.x, b.z - a.z) + (dir < 0 ? Math.PI : 0);
-      // Keep to a lane: step sideways from the middle of the road.
-      const px = x + Math.cos(heading) * lane.offset * dir;
-      const pz = z - Math.sin(heading) * lane.offset * dir;
-      g.position.set(px, 0, pz);
-      g.rotation.y = heading;
-      const size = KIND_SIZE[v.kind];
-      const n = Math.max(1, Math.round(size.l / size.w));
-      for (let j = 0; j < n; j++) {
-        const along = ((j + 0.5) / n - 0.5) * (size.l - size.w * 0.6);
-        TRAFFIC_BODIES.push({ x: px + Math.sin(heading) * along, z: pz + Math.cos(heading) * along, r: size.w / 2 });
-      }
-    });
-  });
-  return (
-    <group>
-      {fleet.map((v, i) => (
-        <group key={i} ref={(el) => void (cars.current[i] = el)}>
-          <Suspense fallback={<BoxCng />}>
-            <VehicleBody kind={v.kind} />
-          </Suspense>
-          <LightPool x={0} z={KIND_SIZE[v.kind].l / 2 + 3.5} size={8} colour="#fff1c2" opacity={0.32} />
-        </group>
-      ))}
-    </group>
-  );
-}
 
 /** A soft light that rides along, so the rickshaw and the road around it are never black. */
 function RideLight() {
@@ -372,113 +610,6 @@ function RideLight() {
   return <pointLight ref={ref} intensity={30} distance={16} decay={1.5} color="#ffd9a8" />;
 }
 
-const OBSTACLES = [...obstacles(), ...poleSpots().map((p) => ({ x: p.x, z: p.z, r: 0.3 }))];
-
-/** Riding: input, a little physics, collisions, arriving at places, and the follow camera. */
-function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
-  const stillNear = useRef({ slug: "", time: 0, dismissed: "" });
-  const look = useMemo(() => new THREE.Vector3(), []);
-
-  useFrame(({ camera }, rawDt) => {
-    const dt = Math.min(rawDt, 0.05);
-    const ui = getUi();
-    const k = input.keys;
-    const manualThrottle =
-      (k.has("ArrowUp") || k.has("KeyW") ? 1 : 0) - (k.has("ArrowDown") || k.has("KeyS") ? 1 : 0) + input.stick.y;
-    const manualSteer =
-      (k.has("ArrowLeft") || k.has("KeyA") ? 1 : 0) - (k.has("ArrowRight") || k.has("KeyD") ? 1 : 0) - input.stick.x;
-    let throttle = ui.started && !ui.open ? THREE.MathUtils.clamp(manualThrottle, -1, 1) : 0;
-    let steer = ui.started && !ui.open ? THREE.MathUtils.clamp(manualSteer, -1, 1) : 0;
-
-    if (throttle !== 0 || steer !== 0) rider.route = [];
-    if (rider.route.length && ui.started && !ui.open) {
-      const next = rider.route[0];
-      const dx = next.x - rider.x;
-      const dz = next.z - rider.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < (rider.route.length > 1 ? 4.5 : 2.5)) rider.route.shift();
-      const want = Math.atan2(dx, dz);
-      const diff = Math.atan2(Math.sin(want - rider.heading), Math.cos(want - rider.heading));
-      steer = THREE.MathUtils.clamp(diff * 2.2, -1, 1);
-      throttle = rider.route.length <= 1 && dist < 8 ? 0.35 : Math.abs(diff) > 1.2 ? 0.4 : 1;
-    }
-
-    // Speed: pedal power, drag, and a gentle brake when nothing is pressed.
-    const max = 12.5;
-    rider.speed += throttle * (throttle > 0 ? 7 : 9) * dt;
-    rider.speed -= rider.speed * (throttle === 0 ? 1.6 : 0.35) * dt;
-    rider.speed = THREE.MathUtils.clamp(rider.speed, -4, max);
-    if (Math.abs(rider.speed) < 0.02 && throttle === 0) rider.speed = 0;
-    const grip = Math.min(1, Math.abs(rider.speed) / 3.5) * Math.sign(rider.speed || 1);
-    rider.heading += steer * 1.9 * grip * dt;
-    rider.lean = THREE.MathUtils.lerp(rider.lean, steer * Math.min(1, Math.abs(rider.speed) / 6), 0.15);
-
-    let nx = rider.x + Math.sin(rider.heading) * rider.speed * dt;
-    let nz = rider.z + Math.cos(rider.heading) * rider.speed * dt;
-    for (const list of [OBSTACLES, TRAFFIC_BODIES]) {
-      for (const o of list) {
-        const dx = nx - o.x;
-        const dz = nz - o.z;
-        const d = Math.hypot(dx, dz);
-        const min = o.r + 1;
-        if (d < min && d > 0.0001) {
-          nx = o.x + (dx / d) * min;
-          nz = o.z + (dz / d) * min;
-          rider.speed *= 0.6;
-        }
-      }
-    }
-    nx = THREE.MathUtils.clamp(nx, -BOUNDS.x, BOUNDS.x);
-    nz = THREE.MathUtils.clamp(nz, -BOUNDS.z, BOUNDS.z);
-    rider.distance += Math.hypot(nx - rider.x, nz - rider.z);
-    rider.x = nx;
-    rider.z = nz;
-    if (rider.distance > 1000) unlock("distance");
-
-    // Arriving somewhere.
-    let near: string | null = null;
-    for (const p of PLACES) {
-      if (Math.hypot(rider.x - p.anchor.x, rider.z - p.anchor.z) < p.anchor.r) {
-        near = p.slug;
-        break;
-      }
-    }
-    if (near !== ui.near) setUi({ near });
-    if (near && ui.started && markFound(near)) events.found(near);
-    const s = stillNear.current;
-    if (!near) {
-      s.slug = "";
-      s.dismissed = "";
-    } else if (near !== s.slug) {
-      s.slug = near;
-      s.time = 0;
-    } else if (!ui.open && Math.abs(rider.speed) < 1 && s.dismissed !== near) {
-      s.time += dt;
-      if (s.time > 0.7) {
-        s.dismissed = near;
-        setUi({ open: near });
-      }
-    }
-
-    if (photo.on) {
-      camera.position.set(photo.x, photo.y, photo.z);
-      camera.lookAt(photo.lx, photo.ly, photo.lz);
-      return;
-    }
-    // Camera: behind and above, eased, a little higher and further on narrow screens.
-    const back = wide ? 10 : 13;
-    const up = wide ? 5.2 : 7;
-    const cx = rider.x - Math.sin(rider.heading) * back;
-    const cz = rider.z - Math.cos(rider.heading) * back;
-    const ease = 1 - Math.exp(-dt * 3);
-    camera.position.x += (cx - camera.position.x) * ease;
-    camera.position.y += (up - camera.position.y) * ease;
-    camera.position.z += (cz - camera.position.z) * ease;
-    look.set(rider.x + Math.sin(rider.heading) * 5, 1.4, rider.z + Math.cos(rider.heading) * 5);
-    camera.lookAt(look);
-  });
-  return null;
-}
 
 /** Plan a ride to a place: round the ring the short way, then up to the place. */
 export function routeTo(slug: string) {
@@ -508,33 +639,14 @@ export function routeTo(slug: string) {
   rider.route = pts;
 }
 
-/** Light that glows past its edges, filmic colour, and darker corners, the way a camera sees a street at night.
- * Ambient occlusion (soft shadow where things meet) only on larger screens. */
-function Effects({ wide }: { wide: boolean }) {
-  if (wide) {
-    return (
-      <EffectComposer multisampling={4}>
-        <N8AO halfRes aoRadius={1.6} intensity={2.4} distanceFalloff={0.8} />
-        <Bloom mipmapBlur luminanceThreshold={0.72} luminanceSmoothing={0.2} intensity={0.9} radius={0.72} />
-        <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-        <Vignette offset={0.3} darkness={0.55} />
-      </EffectComposer>
-    );
-  }
-  return (
-    <EffectComposer multisampling={0}>
-      <Bloom mipmapBlur luminanceThreshold={0.72} luminanceSmoothing={0.2} intensity={0.8} radius={0.7} />
-      <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-      <Vignette offset={0.3} darkness={0.5} />
-    </EffectComposer>
-  );
-}
 
-export default function Scene({ events, wide }: { events: SceneEvents; wide: boolean }) {
+export default function Scene({ events, wide, onLoaded }: { events: SceneEvents; wide: boolean; onLoaded: () => void }) {
+  const start = initialTier();
+  const fleet = useMemo(() => fleetFor(start), [start]);
   return (
     <Canvas
-      camera={{ fov: wide ? 55 : 62, near: 0.5, far: 700, position: [rider.x - 10, 6, rider.z] }}
-      dpr={[1, wide ? 1.75 : 1.5]}
+      camera={{ fov: wide ? 55 : 62, near: 0.5, far: 700, position: [rider.x - 10, 26, rider.z] }}
+      dpr={[1, SETTINGS[start].dpr]}
       gl={{ antialias: false, stencil: false, powerPreference: "high-performance" }}
       aria-hidden="true"
       onCreated={({ gl }) => {
@@ -561,11 +673,21 @@ export default function Scene({ events, wide }: { events: SceneEvents; wide: boo
         <PolesAndWires />
       </Suspense>
       <Fireflies events={events} />
-      <Traffic wide={wide} />
+      <Traffic fleet={fleet} />
       <RideLight />
       <Rickshaw />
+      <Suspense fallback={null}>
+        <PassengerFigure />
+      </Suspense>
+      <TripDirector events={events} />
+      <Rain drops={SETTINGS[start].rain} />
+      <Weather />
       <Controller events={events} wide={wide} />
-      <Effects wide={wide} />
+      <Effects />
+      <PerfWatch />
+      <Suspense fallback={null}>
+        <FirstModelsLoaded onLoaded={onLoaded} />
+      </Suspense>
     </Canvas>
   );
 }

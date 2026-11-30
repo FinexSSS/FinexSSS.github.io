@@ -1,47 +1,48 @@
 import Link from "next/link";
 
-const navLink = "inline-flex min-h-11 items-center hover:text-accent";
-
-/** Header and footer for the plain pages: the project list and the case studies. */
+/** Header and footer for the site pages: the project list and the case studies. */
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
-    <>
-          <a
-            href="#main"
-            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:bg-bg focus:px-3 focus:py-2"
-          >
-            Skip to content
+    <div className="site-enter">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2"
+      >
+        Skip to content
+      </a>
+      <header className="sticky top-0 z-30 border-b border-border/60 bg-bg/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-2 sm:py-3">
+          <Link href="/work/" className="inline-flex min-h-11 items-center font-display text-lg font-semibold tracking-tight">
+            Shahariar Akram
+          </Link>
+          <nav aria-label="Main" className="-mr-3 flex text-sm text-muted">
+            <Link href="/work/#work" className="inline-flex min-h-11 items-center px-3 hover:text-text">
+              Work
+            </Link>
+            <Link href="/work/#about" className="inline-flex min-h-11 items-center px-3 hover:text-text">
+              About
+            </Link>
+            <Link href="/?ride" className="inline-flex min-h-11 items-center px-3 text-accent hover:text-text">
+              Ride
+            </Link>
+          </nav>
+        </div>
+      </header>
+      <main id="main">{children}</main>
+      <footer className="mx-auto mt-24 flex max-w-5xl flex-wrap justify-between gap-4 border-t border-border px-6 py-10 text-sm text-muted">
+        <span>© 2026 Shahariar Akram</span>
+        <span className="-my-3 flex gap-5">
+          <a href="https://github.com/FinexSSS" className="inline-flex min-h-11 items-center hover:text-text">
+            GitHub
           </a>
-          <header className="mx-auto max-w-[1040px] px-5 sm:px-8">
-            <div className="flex items-center justify-between gap-4 border-b border-text py-3">
-              <Link href="/" className="inline-flex min-h-11 items-center text-[13px] font-semibold uppercase tracking-[0.14em]">
-                Shahariar Akram
-              </Link>
-              <nav aria-label="Main" className="flex gap-5 font-mono text-[13px] text-muted">
-                <Link href="/work/" className={navLink}>
-                  work
-                </Link>
-                <Link href="/work/#about" className={navLink}>
-                  about
-                </Link>
-                <a href="https://github.com/FinexSSS" className={navLink}>
-                  github ↗
-                </a>
-              </nav>
-            </div>
-          </header>
-          <main id="main">{children}</main>
-          <footer className="mx-auto mt-24 max-w-[1040px] px-5 sm:px-8">
-            <div className="flex flex-wrap justify-between gap-x-6 gap-y-1 border-t border-rule py-8 font-mono text-[12px] text-faint">
-              <span>© 2026 Shahariar Akram, Dhaka</span>
-              <span>
-                Set in IBM Plex and Noto Sans Bengali ·{" "}
-                <a href="https://github.com/FinexSSS/FinexSSS.github.io" className="link">
-                  source
-                </a>
-              </span>
-            </div>
-          </footer>
-    </>
+          <a href="https://www.linkedin.com/in/shahariarakram" className="inline-flex min-h-11 items-center hover:text-text">
+            LinkedIn
+          </a>
+          <a href="https://github.com/FinexSSS/FinexSSS.github.io" className="inline-flex min-h-11 items-center hover:text-text">
+            Site source
+          </a>
+        </span>
+      </footer>
+    </div>
   );
 }

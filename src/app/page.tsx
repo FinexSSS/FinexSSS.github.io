@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import GameLoader from "@/components/game/GameLoader";
+import Landing from "@/components/Landing";
 import { projects } from "@/content/projects";
 
 export const metadata: Metadata = {
-  title: { absolute: "Shahariar Akram · a night ride through my projects" },
+  title: { absolute: "Shahariar Akram" },
   description:
-    "Ride a rickshaw down a Dhaka street at night; every lit shop is a project by Shahariar Akram. Or read them as a list.",
+    "Shahariar Akram, Computer Science student at BRAC University: ride a rickshaw down a Dhaka street at night where every lit shop is a project, or read them as pages.",
 };
 
 export default function Home() {
@@ -35,7 +35,7 @@ export default function Home() {
           <Link href="/work/">See the projects as a list</Link>
         </p>
       </noscript>
-      <GameLoader />
+      <Landing />
     </>
   );
 }

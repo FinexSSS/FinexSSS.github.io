@@ -11,7 +11,7 @@ import { useSyncExternalStore } from "react";
 import { FIREFLIES, PLACES, START } from "./world";
 
 /** A fixed camera for close-up screenshots while developing; only switched on with ?photo in the URL. */
-export const photo = { on: false, x: 0, y: 0, z: 0, lx: 0, ly: 0, lz: 0 };
+export const photo = { on: false, x: 0, y: 0, z: 0, lx: 0, ly: 0, lz: 0, spin: null as number | null };
 
 export const input = {
   keys: new Set<string>(),
@@ -31,6 +31,8 @@ export const rider = {
   bellAt: 0,
   /** Current steering, -1 to 1, so the body leans into turns. */
   lean: 0,
+  /** When the ride began (seconds, performance clock), for the opening camera move. */
+  startedAt: -1,
 };
 
 export type Achievement = { id: string; title: string; text: string };
@@ -42,9 +44,22 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "bell", title: "Tring tring", text: "Every rickshaw has a bell. Press H or tap the bell to ring it." },
   { id: "fireflies", title: "জোনাকি", text: `You caught all ${FIREFLIES.length} fireflies hiding in the alleys and the park.` },
   { id: "distance", title: "Long ride", text: "One kilometre on a rickshaw. The puller would like a cup of tea." },
+  { id: "fare", title: "First fare", text: "You carried your first passenger. Others are waiting round the ring." },
+  { id: "rush", title: "Rush hour", text: "Five passengers carried. Dhaka runs on rickshaws." },
+  { id: "rain", title: "বৃষ্টি", text: "Riding in the monsoon rain. Mind the puddles." },
 ];
 
-type Progress = { found: string[]; fireflies: number[]; achievements: string[] };
+/** A passenger: waiting at the roadside, then riding to a project. */
+export type Trip = {
+  phase: "waiting" | "riding";
+  /** Where they wait, on the footpath, and which way the road is from there. */
+  at: { x: number; z: number; nx: number; nz: number };
+  /** The project they want to go to. */
+  to: string;
+  fare: number;
+};
+
+type Progress = { found: string[]; fireflies: number[]; achievements: string[]; earned: number; rides: number };
 
 type UiState = Progress & {
   started: boolean;
@@ -52,6 +67,10 @@ type UiState = Progress & {
   open: string | null;
   toast: Achievement | null;
   sound: boolean;
+  rain: boolean;
+  trip: Trip | null;
+  /** The last fare, shown briefly. */
+  paid: number | null;
 };
 
 const STORAGE = "nightride:v1";
@@ -66,15 +85,17 @@ function load(): Progress {
         found: (p.found ?? []).filter((s) => slugs.has(s)),
         fireflies: (p.fireflies ?? []).filter((i) => i >= 0 && i < FIREFLIES.length),
         achievements: p.achievements ?? [],
+        earned: Number(p.earned) || 0,
+        rides: Number(p.rides) || 0,
       };
     }
   } catch {
     // Private mode or a broken value: start fresh.
   }
-  return { found: [], fireflies: [], achievements: [] };
+  return { found: [], fireflies: [], achievements: [], earned: 0, rides: 0 };
 }
 
-let state: UiState = { ...load(), started: false, near: null, open: null, toast: null, sound: true };
+let state: UiState = { ...load(), started: false, near: null, open: null, toast: null, sound: true, rain: false, trip: null, paid: null };
 const listeners = new Set<() => void>();
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 const queue: Achievement[] = [];
@@ -85,8 +106,8 @@ function emit() {
 
 function persist() {
   try {
-    const { found, fireflies, achievements } = state;
-    window.localStorage.setItem(STORAGE, JSON.stringify({ found, fireflies, achievements }));
+    const { found, fireflies, achievements, earned, rides } = state;
+    window.localStorage.setItem(STORAGE, JSON.stringify({ found, fireflies, achievements, earned, rides }));
   } catch {
     // Nothing to do: progress just will not survive a reload.
   }
@@ -160,8 +181,21 @@ export function catchFirefly(i: number) {
   return true;
 }
 
+let paidTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** A passenger has arrived: count the fare and the ride. */
+export function deliver(fare: number) {
+  state = { ...state, trip: null, earned: state.earned + fare, rides: state.rides + 1, paid: fare };
+  persist();
+  emit();
+  clearTimeout(paidTimer);
+  paidTimer = setTimeout(() => setUi({ paid: null }), 3200);
+  unlock("fare");
+  if (state.rides >= 5) unlock("rush");
+}
+
 export function resetProgress() {
-  state = { ...state, found: [], fireflies: [], achievements: [], toast: null };
+  state = { ...state, found: [], fireflies: [], achievements: [], earned: 0, rides: 0, toast: null };
   queue.length = 0;
   persist();
   emit();

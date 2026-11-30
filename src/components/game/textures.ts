@@ -12,8 +12,8 @@ export async function prepareFonts() {
   const css = getComputedStyle(document.documentElement);
   const pick = (v: string, fallback: string) => css.getPropertyValue(v).trim() || fallback;
   families = {
-    sans: pick("--font-plex-sans", "sans-serif"),
-    mono: pick("--font-plex-mono", "monospace"),
+    sans: pick("--font-inter", "sans-serif"),
+    mono: pick("--font-mono-face", "monospace"),
     bangla: pick("--font-bangla-face", "sans-serif"),
   };
   try {

@@ -19,6 +19,8 @@ import sharp from "sharp";
 const MODELS = {
   rickshaw: {
     src: "rickshaw", size: 2.7, turn: -1, ratio: 0.06, error: 0.012, tex: 512, detail: 256,
+    // The chain is modelled link by link and the nails one by one: a third of the mesh, invisible in the game.
+    drop: /^(chain|Design_nail)$/,
     // Moving parts, kept apart and centred on their axles so the game can spin them.
     parts: {
       wheel_front: /^(Tire|Rim|spike|Spike middle support)_/,
@@ -27,6 +29,18 @@ const MODELS = {
     },
   },
   human: { src: "human", height: 1.65, ratio: 0.3, error: 0.01, tex: 512, detail: 256, skinned: true },
+  // Lighter copies for low-end phones (see src/components/game/quality.ts).
+  "rickshaw-lo": {
+    src: "rickshaw", size: 2.7, turn: -1, ratio: 0.025, error: 0.03, tex: 256, detail: 128, bumps: false,
+    drop: /^(chain|chain_teeth|bolt|Bolt_black|Design_nail)$/,
+    parts: {
+      wheel_front: /^(Tire|Rim|spike|Spike middle support)_/,
+      wheel_rear: /^(Tire|Rim|spike|Spike middle support)\.001_/,
+      crank: /^(padel|padel holder)_/,
+    },
+  },
+  "human-lo": { src: "human", height: 1.65, ratio: 0.12, error: 0.03, tex: 256, detail: 128, bumps: false, skinned: true },
+  "cng-lo": { src: "cng", size: 2.65, turn: -1, ratio: 0.04, error: 0.05, tex: 128, bumps: false },
   cng: { src: "cng", size: 2.65, turn: -1, ratio: 0.12, error: 0.015, tex: 256, bumps: false },
   corolla: { src: "2014_toyota_corolla_e180_eu_with_interior", size: 4.6, ratio: 0.35, tex: 256, bumps: false, drop: /steering|dashboard|fabric/i },
   hiace: { src: "2005_toyota_hiace", size: 4.7, turn: -1, ratio: 1, tex: 256, bumps: false, skinned: true },

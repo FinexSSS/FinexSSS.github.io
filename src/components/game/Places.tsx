@@ -30,7 +30,8 @@ const ACCENT: Record<string, string> = {
   "compiler-lab-guide": "#b4f0a0",
   "shared-traditions": "#ff6fb1",
   yggdrasil: "#3fffc0",
-  nishipoddo: "#ff8fbf",
+  // Nishipoddo's own haze colour, oklch(0.78 0.11 310).
+  nishipoddo: "#cda4ec",
 };
 
 export const accentOf = (slug: string) => ACCENT[slug] ?? "#ffd28a";
@@ -490,10 +491,11 @@ function Tree() {
   );
 }
 
-/** Nishipoddo: a lotus pond in the park, with a glowing lotus under the moon. */
+/** Nishipoddo: a lotus pond in the park under a lavender haze, the colours of the poem itself:
+ * lavender outer petals, peach-pink inner ones, a pale gold heart. */
 function Pond() {
   const lotus = useRef<THREE.Group>(null);
-  const title = useMemo(() => glyphTexture("নিশিপদ্ম", "#ffb3d1", "#00000000", 512, 4), []);
+  const title = useMemo(() => glyphTexture("নিশিপদ্ম", "#cda4ec", "#00000000", 512, 4), []);
   const pads = useMemo(() => {
     const rand = seeded(11);
     return Array.from({ length: 14 }, () => {
@@ -512,7 +514,7 @@ function Pond() {
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.05, 0]} scale={[POND.rx, POND.rz, 1]}>
         <circleGeometry args={[1, 48]} />
-        <meshStandardMaterial color="#0a2236" metalness={0.75} roughness={0.15} />
+        <meshStandardMaterial color="#0e1233" metalness={0.75} roughness={0.15} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]} scale={[POND.rx + 1.2, POND.rz + 1.2, 1]}>
         <ringGeometry args={[0.93, 1, 48]} />
@@ -536,20 +538,26 @@ function Pond() {
               scale={[1.2, 0.35, 0.55]}
             >
               <sphereGeometry args={[1, 10, 8]} />
-              <meshStandardMaterial color="#ffc1d9" emissive="#ff6fa8" emissiveIntensity={0.55} />
+              <meshStandardMaterial
+                color={inner ? "#ffc6c4" : "#cda4ec"}
+                emissive={inner ? "#e5a2ac" : "#9b72d6"}
+                emissiveIntensity={inner ? 0.5 : 0.6}
+              />
             </mesh>
           );
         })}
         <mesh position={[0, 0.75, 0]}>
           <sphereGeometry args={[0.55, 12, 10]} />
-          <meshBasicMaterial color="#ffd85a" toneMapped={false} />
+          <meshBasicMaterial color="#fff1af" toneMapped={false} />
         </mesh>
       </group>
       <mesh position={[0, 6, 0]}>
         <planeGeometry args={[18, 4.5]} />
         <meshBasicMaterial map={title} transparent depthWrite={false} toneMapped={false} side={THREE.DoubleSide} />
       </mesh>
-      <LightPool x={0} z={0} size={10} colour="#ff8fbf" opacity={0.5} />
+      <LightPool x={0} z={0} size={10} colour="#cda4ec" opacity={0.55} />
+      {/* The lavender haze over the whole pond. */}
+      <LightPool x={0} z={0} size={POND.rx * 2.3} colour="#b48ee0" opacity={0.28} />
     </group>
   );
 }

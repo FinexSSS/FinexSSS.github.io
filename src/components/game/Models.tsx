@@ -14,17 +14,37 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 
+import { initialTier } from "./quality";
+import { poleSpots } from "./solids";
 import { glowTexture, shadowTexture } from "./textures";
-import { RING, ringPath } from "./world";
 
 export type ModelName = "rickshaw" | "human" | "cng" | "corolla" | "hiace" | "lorry" | "truck" | "pulsar" | "pole" | "tank" | "boiler";
+
+/** Lighter versions for low-end devices (scripts/optimize-models.mjs makes them). */
+const LIGHT: Partial<Record<ModelName, string>> = { rickshaw: "rickshaw-lo", human: "human-lo", cng: "cng-lo" };
 
 const withMeshopt = (loader: GLTFLoader) => {
   loader.setMeshoptDecoder(MeshoptDecoder);
 };
 
+const urlOf = (name: ModelName) => `/models/${initialTier() === "low" ? (LIGHT[name] ?? name) : name}.glb`;
+
 export function useModel(name: ModelName): GLTF {
-  return useLoader(GLTFLoader, `/models/${name}.glb`, withMeshopt);
+  return useLoader(GLTFLoader, urlOf(name), withMeshopt);
+}
+
+/** The models seen in the first seconds: fetched as soon as the street's code arrives. */
+const FIRST: ModelName[] = ["rickshaw", "human", "cng", "corolla"];
+
+export function preloadFirstModels() {
+  for (const name of FIRST) useLoader.preload(GLTFLoader, urlOf(name), withMeshopt);
+}
+
+/** Renders nothing; calls `onLoaded` once the first models have arrived. */
+export function FirstModelsLoaded({ onLoaded }: { onLoaded: () => void }) {
+  useLoader(GLTFLoader, FIRST.map(urlOf), withMeshopt);
+  useEffect(() => onLoaded(), [onLoaded]);
+  return null;
 }
 
 /** A copy of a model's scene that can be placed independently. */
@@ -82,7 +102,7 @@ const q2 = new THREE.Quaternion();
 const q3 = new THREE.Quaternion();
 
 /** Turn `bone` so that `child` points at `target` (all in world space). */
-function aim(bone: THREE.Object3D, child: THREE.Object3D, target: THREE.Vector3) {
+export function aim(bone: THREE.Object3D, child: THREE.Object3D, target: THREE.Vector3) {
   bone.getWorldPosition(v1);
   child.getWorldPosition(v2);
   const from = v2.sub(v1).normalize();
@@ -97,7 +117,7 @@ function aim(bone: THREE.Object3D, child: THREE.Object3D, target: THREE.Vector3)
 const ik = { a: new THREE.Vector3(), dir: new THREE.Vector3(), side: new THREE.Vector3(), joint: new THREE.Vector3() };
 
 /** Two-bone reach (hip-knee-ankle, shoulder-elbow-wrist): bend toward `pole` and touch `target`. */
-function reach(
+export function reach(
   upper: THREE.Object3D,
   lower: THREE.Object3D,
   end: THREE.Object3D,
@@ -119,7 +139,7 @@ function reach(
 }
 
 // Where the puller touches the rickshaw, in the rickshaw's own space (front is +z).
-const SADDLE = new THREE.Vector3(0, 1.13, -0.04);
+const SADDLE = new THREE.Vector3(0, 1.1, -0.09);
 const GRIP = { x: 0.17, y: 1.12, z: 0.56 };
 export const WHEEL_RADIUS = 0.39;
 const GEARING = 2.2; // wheel turns per crank turn
@@ -187,11 +207,18 @@ function buildRig(body: THREE.Object3D, person: THREE.Object3D) {
   person.updateMatrixWorld(true);
   const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
   const len = (x: THREE.Object3D, y: THREE.Object3D) => at(x).distanceTo(at(y));
+  // Which side is the puller's left, measured in his own space (not the world's, which turns with the ride).
+  const left = Math.sign(person.worldToLocal(at(bones.lUp)).x) || 1;
+  // Each foot keeps its own pedal: the one on its side of the rickshaw.
+  const sideOf = (p: THREE.Vector3) => (parts.crank ? Math.sign(body.worldToLocal(parts.crank.localToWorld(p.clone())).x) : 0);
+  const pedalL = pedals.find((p) => sideOf(p) === left) ?? pedals[0];
+  const pedalR = pedals.find((p) => p !== pedalL) ?? pedals[1];
   return {
     parts,
-    pedals,
+    pedalL,
+    pedalR,
     b: bones,
-    left: Math.sign(at(bones.lUp).x - at(person).x) || 1,
+    left,
     thigh: len(bones.lUp, bones.lLeg),
     shin: len(bones.lLeg, bones.lFoot),
     upperArm: len(bones.lArm, bones.lFore),
@@ -218,7 +245,7 @@ function hipsHeightOf(person: THREE.Object3D) {
 
 /** Turn the wheels and crank for `spin`, then pose the puller: leaning in, feet on the pedals, hands on the grips. */
 function poseRig(rig: Rig, g: THREE.Object3D, spin: number) {
-  const { parts, pedals, b, left, t } = rig;
+  const { parts, pedalL, pedalR, b, left, t } = rig;
   // Source axles run along the source z; rolling forward turns them negatively.
   if (parts.front) parts.front.rotation.z = -spin;
   if (parts.rear) parts.rear.rotation.z = -spin;
@@ -236,8 +263,8 @@ function poseRig(rig: Rig, g: THREE.Object3D, spin: number) {
   b.hips.getWorldPosition(t.hips);
   t.target
     .copy(t.hips)
-    .addScaledVector(t.up, Math.cos(0.42) * rig.spineLen)
-    .addScaledVector(t.fwd, Math.sin(0.42) * rig.spineLen)
+    .addScaledVector(t.up, Math.cos(0.5) * rig.spineLen)
+    .addScaledVector(t.fwd, Math.sin(0.5) * rig.spineLen)
     .addScaledVector(t.side, rock);
   aim(b.spine, b.neck, t.target);
   b.neck.getWorldPosition(t.target);
@@ -245,17 +272,13 @@ function poseRig(rig: Rig, g: THREE.Object3D, spin: number) {
   aim(b.neck, b.headTop, t.target);
 
   // Feet on the pedals; knees bend forward and a touch outward.
-  if (parts.crank && pedals.length === 2) {
+  if (parts.crank && pedalL && pedalR) {
     const legs = [
-      [b.lUp, b.lLeg, b.lFoot, b.lToe, 1],
-      [b.rUp, b.rLeg, b.rFoot, b.rToe, -1],
+      [b.lUp, b.lLeg, b.lFoot, b.lToe, 1, pedalL],
+      [b.rUp, b.rLeg, b.rFoot, b.rToe, -1, pedalR],
     ] as const;
-    for (const [upper, lower, foot, toe, sideSign] of legs) {
-      // Pick the pedal on this leg's side.
-      const p0 = parts.crank.localToWorld(v1.copy(pedals[0]));
-      const p1 = parts.crank.localToWorld(v2.copy(pedals[1]));
-      const hip = upper.getWorldPosition(v3);
-      const pedal = p0.distanceTo(hip) < p1.distanceTo(hip) ? p0.clone() : p1.clone();
+    for (const [upper, lower, foot, toe, sideSign, own] of legs) {
+      const pedal = parts.crank.localToWorld(v1.copy(own)).clone();
       // The ankle sits above and behind the ball of the foot.
       t.target.copy(pedal).addScaledVector(t.up, 0.07).addScaledVector(t.fwd, -0.09);
       t.pole.copy(t.fwd).addScaledVector(t.side, 0.18 * sideSign);
@@ -361,26 +384,6 @@ export const KIND_SIZE = KINDS;
 
 // ---------------------------------------------------------------------------------------------
 // Electric poles and their tangle of wires
-
-/** Where the electric poles stand: on the footpath outside the ring, with the road's outward normal. */
-export function poleSpots(every = 30) {
-  const path = ringPath(every);
-  return path.map((p, i) => {
-    const a = path[(i - 1 + path.length) % path.length];
-    const b = path[(i + 1) % path.length];
-    let nx = b.z - a.z;
-    let nz = -(b.x - a.x);
-    const l = Math.hypot(nx, nz) || 1;
-    nx /= l;
-    nz /= l;
-    if (nx * p.x + nz * p.z < 0) {
-      nx = -nx;
-      nz = -nz;
-    }
-    const off = RING.width / 2 + 3.4;
-    return { x: p.x + nx * off, z: p.z + nz * off, nx, nz };
-  });
-}
 
 /** Poles along the footpath, wires sagging between them, and a few loose cables. */
 export function PolesAndWires({ every = 30 }: { every?: number }) {

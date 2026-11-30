@@ -1,0 +1,158 @@
+/**
+ * Everything the rickshaw cannot ride through: buildings, the things in front of them, parked
+ * vehicles, lamp posts, electric poles, park trees and the pond. Shapes are circles and turned
+ * boxes on the ground; the props' positions match Places.tsx, which draws them.
+ */
+
+import { seeded } from "./textures";
+import { type Place, PLACES, POND, RING, ringPath } from "./world";
+
+export type Solid = { x: number; z: number; r: number } | { x: number; z: number; hw: number; hd: number; rot: number };
+
+/** Points beside the road, `offset` metres out from its centre line, every `step` metres, with the outward normal. */
+export function roadside(step: number, offset: number) {
+  const path = ringPath(step);
+  return path.map((p, i) => {
+    const a = path[(i - 1 + path.length) % path.length];
+    const b = path[(i + 1) % path.length];
+    let nx = b.z - a.z;
+    let nz = -(b.x - a.x);
+    const l = Math.hypot(nx, nz) || 1;
+    nx /= l;
+    nz /= l;
+    if (nx * p.x + nz * p.z < 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+    return { x: p.x + nx * offset, z: p.z + nz * offset, nx, nz };
+  });
+}
+
+export const LAMP_SPOTS = roadside(16, RING.width / 2 + 1.8);
+export const poleSpots = (every = 30) => roadside(every, RING.width / 2 + 3.4);
+
+/** Trees round the park, avoiding the pond, the big tree and the paths. */
+export const TREE_SPOTS = (() => {
+  const rand = seeded(21);
+  const out: { x: number; z: number; s: number }[] = [];
+  const innerX = RING.halfX - RING.width / 2 - 3;
+  const innerZ = RING.halfZ - RING.width / 2 - 3;
+  while (out.length < 46) {
+    const x = (rand() * 2 - 1) * innerX;
+    const z = (rand() * 2 - 1) * innerZ;
+    const inPond = (x / (POND.rx + 5)) ** 2 + (z / (POND.rz + 5)) ** 2 < 1;
+    const nearTree = Math.hypot(x + 38, z) < 9;
+    const onPath = Math.abs(z) < 2.5 || Math.abs(x) < 2.5;
+    if (!inPond && !nearTree && !onPath) out.push({ x, z, s: 0.8 + rand() * 0.7 });
+  }
+  return out;
+})();
+
+/** A box at (lx, lz) in a place's own space (its +z faces the road), w wide and d deep, turned by `turn`. */
+function localBox(p: Place, lx: number, lz: number, w: number, d: number, turn = 0): Solid {
+  const c = Math.cos(p.facing);
+  const s = Math.sin(p.facing);
+  return { x: p.x + lx * c + lz * s, z: p.z - lx * s + lz * c, hw: w / 2, hd: d / 2, rot: p.facing + turn };
+}
+
+function localCircle(p: Place, lx: number, lz: number, r: number): Solid {
+  const c = Math.cos(p.facing);
+  const s = Math.sin(p.facing);
+  return { x: p.x + lx * c + lz * s, z: p.z - lx * s + lz * c, r };
+}
+
+/** The props in front of each kind of place, matching Places.tsx. */
+function propsOf(p: Place): Solid[] {
+  const front = p.d / 2;
+  switch (p.kind) {
+    case "stall":
+      return [localBox(p, 0, 3.6, p.w * 0.7, 1.6), localCircle(p, -2.5, 3.6, 1.15), localBox(p, p.w * 0.42, 5.4, 0.8, 2.0, -1.25)];
+    case "painter":
+      return [localCircle(p, 5.5, front + 2.2, 0.9), localCircle(p, 8, front + 2.2, 0.9)];
+    case "depot":
+      return [localBox(p, 0, front + 2.2, p.w * 0.8 + 1, 1.5)];
+    case "garage":
+      return [localBox(p, -5, front + 3.4, 2.0, 4.7, 0.15), localBox(p, 1.5, front + 3.6, 2.1, 4.8, -0.1)];
+    case "archive":
+      return [-5, -2.6, 2.6, 5].map((x) => localCircle(p, x, front + 2.4, 0.95));
+    case "school":
+      return [localBox(p, 5, front + 2.4, 4.6, 0.4, -0.2)];
+    case "stage":
+      return [localBox(p, 0, front + 1, 10, 4)];
+    default:
+      return [];
+  }
+}
+
+export const SOLIDS: Solid[] = (() => {
+  const out: Solid[] = [];
+  for (const p of PLACES) {
+    if (p.kind === "pond") {
+      // The pond's stone edge: an ellipse of circles.
+      for (let a = 0; a < 20; a++) {
+        const t = (a / 20) * Math.PI * 2;
+        out.push({ x: Math.cos(t) * (POND.rx - 3.5), z: Math.sin(t) * (POND.rz - 3.5), r: 4.6 });
+      }
+      out.push({ x: 0, z: 0, r: POND.rz - 1 });
+      continue;
+    }
+    if (p.kind === "tree") {
+      out.push({ x: p.x, z: p.z, r: 1.2 });
+      continue;
+    }
+    out.push(localBox(p, 0, 0, p.w + 0.4, p.d + 0.4), ...propsOf(p));
+  }
+  for (const l of LAMP_SPOTS) out.push({ x: l.x, z: l.z, r: 0.22 });
+  for (const s of poleSpots()) out.push({ x: s.x, z: s.z, r: 0.3 });
+  for (const t of TREE_SPOTS) out.push({ x: t.x, z: t.z, r: 0.35 * t.s });
+  return out;
+})();
+
+/** Push a circle (x, z, radius r) out of every solid it overlaps. Returns the new centre and whether it hit. */
+export function pushOut(x: number, z: number, r: number, solids: readonly Solid[]) {
+  let hit = false;
+  for (const o of solids) {
+    if ("r" in o) {
+      const dx = x - o.x;
+      const dz = z - o.z;
+      const min = o.r + r;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < min * min) {
+        const d = Math.sqrt(d2) || 1e-4;
+        x = o.x + (dx / d) * min;
+        z = o.z + (dz / d) * min;
+        hit = true;
+      }
+      continue;
+    }
+    // Into the box's own space, find the nearest point on it, and step back out.
+    const dx = x - o.x;
+    const dz = z - o.z;
+    if (Math.abs(dx) > o.hw + o.hd + r || Math.abs(dz) > o.hw + o.hd + r) continue;
+    const c = Math.cos(o.rot);
+    const s = Math.sin(o.rot);
+    let lx = dx * c - dz * s;
+    let lz = dx * s + dz * c;
+    const qx = Math.max(-o.hw, Math.min(o.hw, lx));
+    const qz = Math.max(-o.hd, Math.min(o.hd, lz));
+    const ex = lx - qx;
+    const ez = lz - qz;
+    const d2 = ex * ex + ez * ez;
+    if (d2 >= r * r) continue;
+    hit = true;
+    if (d2 > 1e-8) {
+      const d = Math.sqrt(d2);
+      lx = qx + (ex / d) * r;
+      lz = qz + (ez / d) * r;
+    } else {
+      // Centre inside the box: leave by the nearest side.
+      const px = o.hw - Math.abs(lx);
+      const pz = o.hd - Math.abs(lz);
+      if (px < pz) lx = Math.sign(lx || 1) * (o.hw + r);
+      else lz = Math.sign(lz || 1) * (o.hd + r);
+    }
+    x = o.x + lx * c + lz * s;
+    z = o.z - lx * s + lz * c;
+  }
+  return { x, z, hit };
+}
