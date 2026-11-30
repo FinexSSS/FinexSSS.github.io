@@ -1,12 +1,15 @@
 "use client";
 
+import { Bloom, EffectComposer, N8AO, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { ToneMappingMode } from "postprocessing";
+import { Suspense, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
+import { FLEET, KIND_SIZE, NightReflections, poleSpots, PolesAndWires, VehicleBody } from "./Models";
 import { LightPool, PlaceView } from "./Places";
 import Rickshaw from "./Rickshaw";
-import { catchFirefly, getUi, input, markFound, rider, setUi, unlock } from "./state";
+import { catchFirefly, getUi, input, markFound, photo, rider, setUi, unlock } from "./state";
 import { facadeGlowTexture, facadeTexture, glowTexture, seeded } from "./textures";
 import { BOUNDS, FIREFLIES, obstacles, PLACES, POND, RING, ringPath } from "./world";
 
@@ -71,9 +74,10 @@ function Ground() {
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]} geometry={park}>
         <meshStandardMaterial color="#0f2418" roughness={1} />
       </mesh>
+      {/* Lane marks: thin, white and worn, lit by the lamps like the road around them. */}
       <instancedMesh ref={dashes} args={[undefined, undefined, path.length]}>
-        <boxGeometry args={[0.18, 0.02, 1.8]} />
-        <meshBasicMaterial color="#c9b26a" toneMapped={false} />
+        <boxGeometry args={[0.12, 0.012, 1.5]} />
+        <meshStandardMaterial color="#a9a496" roughness={0.85} />
       </instancedMesh>
     </group>
   );
@@ -125,7 +129,7 @@ function Lamps() {
       </instancedMesh>
       <instancedMesh ref={heads} args={[undefined, undefined, spots.length]}>
         <sphereGeometry args={[0.28, 10, 8]} />
-        <meshBasicMaterial color="#ffe2a8" toneMapped={false} />
+        <meshBasicMaterial color={[3.2, 2.5, 1.5]} toneMapped={false} />
       </instancedMesh>
       <points>
         <bufferGeometry>
@@ -286,25 +290,45 @@ function Fireflies({ events }: { events: SceneEvents }) {
   );
 }
 
-/** Green CNG auto-rickshaws doing laps of the ring with their lights on. */
-function Traffic() {
-  const path = useMemo(() => ringPath(2), []);
-  const cars = useRef<(THREE.Group | null)[]>([]);
-  const lanes = useMemo(
-    () => [
-      { start: 0.1, speed: 0.012, offset: -2.4 },
-      { start: 0.42, speed: 0.009, offset: 2.4 },
-      { start: 0.68, speed: 0.011, offset: -2.4 },
-    ],
-    [],
+/** The two lanes: keep left, as in Bangladesh, at a Dhaka evening crawl. */
+const LANES = [
+  { offset: -2.7, speed: 0.0125 },
+  { offset: 2.7, speed: 0.0105 },
+];
+
+/** Where each vehicle is this frame, as circles along its length, so the rickshaw bumps into them. */
+const TRAFFIC_BODIES: { x: number; z: number; r: number }[] = [];
+
+/** A green CNG drawn from boxes, shown until the real models arrive. */
+function BoxCng() {
+  return (
+    <group>
+      <mesh position={[0, 0.95, 0]}>
+        <boxGeometry args={[1.4, 1.2, 2.4]} />
+        <meshStandardMaterial color="#1f7a3a" roughness={0.6} />
+      </mesh>
+      <mesh position={[0, 1.7, -0.1]}>
+        <boxGeometry args={[1.45, 0.25, 2.2]} />
+        <meshStandardMaterial color="#111" />
+      </mesh>
+    </group>
   );
+}
+
+/** Dhaka traffic doing laps of the ring: CNGs, Corollas, a microbus and two painted trucks. */
+function Traffic({ wide }: { wide: boolean }) {
+  const path = useMemo(() => ringPath(2), []);
+  const fleet = useMemo(() => (wide ? FLEET : FLEET.filter((_, i) => i % 2 === 0)), [wide]);
+  const cars = useRef<(THREE.Group | null)[]>([]);
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
-    lanes.forEach((lane, i) => {
+    TRAFFIC_BODIES.length = 0;
+    fleet.forEach((v, i) => {
       const g = cars.current[i];
       if (!g) return;
+      const lane = LANES[v.lane];
       const dir = lane.offset > 0 ? -1 : 1;
-      const u = (((lane.start + dir * t * lane.speed) % 1) + 1) % 1;
+      const u = (((v.start + dir * t * lane.speed) % 1) + 1) % 1;
       const f = u * path.length;
       const a = path[Math.floor(f) % path.length];
       const b = path[(Math.floor(f) + 1) % path.length];
@@ -313,41 +337,26 @@ function Traffic() {
       const z = a.z + (b.z - a.z) * k;
       const heading = Math.atan2(b.x - a.x, b.z - a.z) + (dir < 0 ? Math.PI : 0);
       // Keep to a lane: step sideways from the middle of the road.
-      g.position.set(x + Math.cos(heading) * lane.offset * dir, 0, z - Math.sin(heading) * lane.offset * dir);
+      const px = x + Math.cos(heading) * lane.offset * dir;
+      const pz = z - Math.sin(heading) * lane.offset * dir;
+      g.position.set(px, 0, pz);
       g.rotation.y = heading;
+      const size = KIND_SIZE[v.kind];
+      const n = Math.max(1, Math.round(size.l / size.w));
+      for (let j = 0; j < n; j++) {
+        const along = ((j + 0.5) / n - 0.5) * (size.l - size.w * 0.6);
+        TRAFFIC_BODIES.push({ x: px + Math.sin(heading) * along, z: pz + Math.cos(heading) * along, r: size.w / 2 });
+      }
     });
   });
   return (
     <group>
-      {lanes.map((_, i) => (
+      {fleet.map((v, i) => (
         <group key={i} ref={(el) => void (cars.current[i] = el)}>
-          <mesh position={[0, 0.95, 0]}>
-            <boxGeometry args={[1.4, 1.2, 2.4]} />
-            <meshStandardMaterial color="#1f7a3a" roughness={0.6} />
-          </mesh>
-          <mesh position={[0, 1.7, -0.1]}>
-            <boxGeometry args={[1.45, 0.25, 2.2]} />
-            <meshStandardMaterial color="#111" />
-          </mesh>
-          {[
-            [-0.6, -0.8],
-            [0.6, -0.8],
-            [0, 1],
-          ].map(([wx, wz], j) => (
-            <mesh key={j} position={[wx, 0.3, wz]} rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[0.3, 0.3, 0.2, 10]} />
-              <meshStandardMaterial color="#0d0d0d" />
-            </mesh>
-          ))}
-          <mesh position={[0, 0.95, 1.22]}>
-            <circleGeometry args={[0.16, 12]} />
-            <meshBasicMaterial color="#fff6d0" toneMapped={false} />
-          </mesh>
-          <mesh position={[0, 0.8, -1.22]} rotation={[0, Math.PI, 0]}>
-            <planeGeometry args={[1, 0.12]} />
-            <meshBasicMaterial color="#ff3b2f" toneMapped={false} />
-          </mesh>
-          <LightPool x={0} z={4} size={7} colour="#fff1c2" opacity={0.35} />
+          <Suspense fallback={<BoxCng />}>
+            <VehicleBody kind={v.kind} />
+          </Suspense>
+          <LightPool x={0} z={KIND_SIZE[v.kind].l / 2 + 3.5} size={8} colour="#fff1c2" opacity={0.32} />
         </group>
       ))}
     </group>
@@ -363,7 +372,7 @@ function RideLight() {
   return <pointLight ref={ref} intensity={30} distance={16} decay={1.5} color="#ffd9a8" />;
 }
 
-const OBSTACLES = obstacles();
+const OBSTACLES = [...obstacles(), ...poleSpots().map((p) => ({ x: p.x, z: p.z, r: 0.3 }))];
 
 /** Riding: input, a little physics, collisions, arriving at places, and the follow camera. */
 function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
@@ -406,15 +415,17 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
 
     let nx = rider.x + Math.sin(rider.heading) * rider.speed * dt;
     let nz = rider.z + Math.cos(rider.heading) * rider.speed * dt;
-    for (const o of OBSTACLES) {
-      const dx = nx - o.x;
-      const dz = nz - o.z;
-      const d = Math.hypot(dx, dz);
-      const min = o.r + 1;
-      if (d < min && d > 0.0001) {
-        nx = o.x + (dx / d) * min;
-        nz = o.z + (dz / d) * min;
-        rider.speed *= 0.6;
+    for (const list of [OBSTACLES, TRAFFIC_BODIES]) {
+      for (const o of list) {
+        const dx = nx - o.x;
+        const dz = nz - o.z;
+        const d = Math.hypot(dx, dz);
+        const min = o.r + 1;
+        if (d < min && d > 0.0001) {
+          nx = o.x + (dx / d) * min;
+          nz = o.z + (dz / d) * min;
+          rider.speed *= 0.6;
+        }
       }
     }
     nx = THREE.MathUtils.clamp(nx, -BOUNDS.x, BOUNDS.x);
@@ -449,6 +460,11 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
       }
     }
 
+    if (photo.on) {
+      camera.position.set(photo.x, photo.y, photo.z);
+      camera.lookAt(photo.lx, photo.ly, photo.lz);
+      return;
+    }
     // Camera: behind and above, eased, a little higher and further on narrow screens.
     const back = wide ? 10 : 13;
     const up = wide ? 5.2 : 7;
@@ -492,18 +508,46 @@ export function routeTo(slug: string) {
   rider.route = pts;
 }
 
+/** Light that glows past its edges, filmic colour, and darker corners, the way a camera sees a street at night.
+ * Ambient occlusion (soft shadow where things meet) only on larger screens. */
+function Effects({ wide }: { wide: boolean }) {
+  if (wide) {
+    return (
+      <EffectComposer multisampling={4}>
+        <N8AO halfRes aoRadius={1.6} intensity={2.4} distanceFalloff={0.8} />
+        <Bloom mipmapBlur luminanceThreshold={0.72} luminanceSmoothing={0.2} intensity={0.9} radius={0.72} />
+        <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+        <Vignette offset={0.3} darkness={0.55} />
+      </EffectComposer>
+    );
+  }
+  return (
+    <EffectComposer multisampling={0}>
+      <Bloom mipmapBlur luminanceThreshold={0.72} luminanceSmoothing={0.2} intensity={0.8} radius={0.7} />
+      <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+      <Vignette offset={0.3} darkness={0.5} />
+    </EffectComposer>
+  );
+}
+
 export default function Scene({ events, wide }: { events: SceneEvents; wide: boolean }) {
   return (
     <Canvas
       camera={{ fov: wide ? 55 : 62, near: 0.5, far: 700, position: [rider.x - 10, 6, rider.z] }}
       dpr={[1, wide ? 1.75 : 1.5]}
-      gl={{ antialias: wide, powerPreference: "high-performance" }}
+      gl={{ antialias: false, stencil: false, powerPreference: "high-performance" }}
       aria-hidden="true"
+      onCreated={({ gl }) => {
+        // Development aid (see Game.tsx): renderer stats for screenshot scripts.
+        const w = window as unknown as { __photo?: Record<string, unknown> };
+        if (w.__photo) w.__photo.gl = gl;
+      }}
     >
       <color attach="background" args={["#060a15"]} />
       <fog attach="fog" args={["#0a1020", 45, 230]} />
-      <hemisphereLight args={["#4a63a8", "#161b24", 1.15]} />
-      <ambientLight intensity={0.28} />
+      <hemisphereLight args={["#4a63a8", "#161b24", 0.85]} />
+      <ambientLight intensity={0.18} />
+      <NightReflections intensity={0.9} />
       <directionalLight position={[140, 110, -230]} intensity={0.55} color="#a9bcff" />
       <Sky />
       <Ground />
@@ -513,11 +557,15 @@ export default function Scene({ events, wide }: { events: SceneEvents; wide: boo
       {PLACES.map((p, i) => (
         <PlaceView key={p.slug} place={p} index={i} />
       ))}
+      <Suspense fallback={null}>
+        <PolesAndWires />
+      </Suspense>
       <Fireflies events={events} />
-      <Traffic />
+      <Traffic wide={wide} />
       <RideLight />
       <Rickshaw />
       <Controller events={events} wide={wide} />
+      <Effects wide={wide} />
     </Canvas>
   );
 }

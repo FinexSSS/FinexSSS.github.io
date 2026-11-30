@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { chime, fanfare, setMuted, sparkle, wakeAudio } from "./audio";
 import Hud, { ringBell } from "./Hud";
 import Scene, { type SceneEvents } from "./Scene";
-import { getUi, input, setOnUnlock, setUi } from "./state";
+import { getUi, input, photo, rider, setOnUnlock, setUi } from "./state";
 import { prepareFonts } from "./textures";
 
 function webglWorks() {
@@ -35,6 +35,11 @@ export default function Game() {
     if (status === "loading") void prepareFonts().then(() => setStatus("ready"));
     return () => window.removeEventListener("resize", onResize);
   }, [status]);
+
+  useEffect(() => {
+    // Development aid: ?photo exposes the camera and rider to scripts taking screenshots.
+    if (new URLSearchParams(window.location.search).has("photo")) Object.assign(window, { __photo: { photo, rider } });
+  }, []);
 
   useEffect(() => {
     setOnUnlock(() => fanfare());
@@ -94,7 +99,7 @@ export default function Game() {
           lighting the street…
         </p>
       )}
-      <Hud touch={layout.touch} onStart={start} />
+      <Hud touch={layout.touch} narrow={!layout.wide} onStart={start} />
     </div>
   );
 }

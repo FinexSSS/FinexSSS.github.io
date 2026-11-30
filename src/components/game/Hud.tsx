@@ -52,6 +52,13 @@ function Intro({ onStart }: { onStart: () => void }) {
             Show me the list instead
           </Link>
         </div>
+        <p className="mt-5 font-mono text-[11px] text-[#8f897c]">
+          3D models by Sketchfab artists,{" "}
+          <Link href="/work/#credits" className="underline decoration-white/25 underline-offset-2 hover:text-[#d9d2c3]">
+            credited here
+          </Link>
+          .
+        </p>
       </div>
     </div>
   );
@@ -372,7 +379,9 @@ function TouchControls() {
   );
 }
 
-export default function Hud({ touch, onStart }: { touch: boolean; onStart: () => void }) {
+export default function Hud({ touch, narrow, onStart }: { touch: boolean; narrow: boolean; onStart: () => void }) {
+  // Phones and narrow windows get the small map up top, out of the way of the place prompt.
+  const small = touch || narrow;
   const ui = useUi();
   const [hint, setHint] = useState(true);
   useEffect(() => {
@@ -407,14 +416,14 @@ export default function Hud({ touch, onStart }: { touch: boolean; onStart: () =>
                 list<span className="hidden sm:inline">&nbsp;view</span>
               </Link>
             </div>
-            {touch && <Minimap compact />}
+            {small && <Minimap compact />}
           </div>
-          {!touch && (
+          {!small && (
             <div className="absolute right-4 bottom-4 z-20">
               <Minimap compact={false} />
             </div>
           )}
-          {!touch && hint && (
+          {!small && hint && (
             <p className="absolute bottom-5 left-5 z-10 font-mono text-[12px] text-[#a9a294]">
               arrows / W A S D ride · H bell · E look · Esc close
             </p>

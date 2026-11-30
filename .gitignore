@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Raw downloaded 3D models (large); only the optimised copies in public/ are committed.
+/assets-src/

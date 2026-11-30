@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import MediaBlock from "@/components/MediaBlock";
+import { credits } from "@/content/credits";
 import { featured, media, more, numberOf, type Project } from "@/content/projects";
 
 export const metadata: Metadata = { title: "Work", description: "Every project, as a plain list." };
@@ -104,6 +105,28 @@ export default function Work() {
             ))}
           </dl>
         </div>
+      </section>
+
+      <section id="credits" className="mt-20 mb-6 scroll-mt-6">
+        <h2 className={`${sectionLabel} border-b border-text pb-2`}>Credits</h2>
+        <p className="mt-6 max-w-[62ch] text-[15px] text-muted">
+          The street on the <Link href="/" className="link text-text">home page</Link> uses these 3D models from
+          Sketchfab, made smaller for the web. Everything else in it is drawn in code.
+        </p>
+        <ul className="mt-5 space-y-2 text-[14px] text-muted">
+          {credits.map((c) => (
+            <li key={c.href}>
+              <span className="text-text">{c.use}</span>:{" "}
+              <a href={c.href} className="link">
+                {c.title}
+              </a>{" "}
+              by {c.author},{" "}
+              <a href={c.licenceHref} className="link">
+                {c.licence}
+              </a>
+            </li>
+          ))}
+        </ul>
       </section>
     </div>
   );

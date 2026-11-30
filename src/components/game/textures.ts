@@ -250,3 +250,15 @@ export function chalkboardTexture(lines: string[]) {
   lines.forEach((l, i) => ctx.fillText(l, 52, 110 + i * 82));
   return finish(c);
 }
+
+/** A soft dark oval for under vehicles and the rickshaw. */
+export function shadowTexture() {
+  const { c, ctx } = canvas(128, 128);
+  const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 64);
+  g.addColorStop(0, "rgba(0,0,0,0.85)");
+  g.addColorStop(0.55, "rgba(0,0,0,0.5)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  return finish(c);
+}

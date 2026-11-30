@@ -1,8 +1,10 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { Suspense, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+
+import { Placed } from "./Models";
 
 import {
   chalkboardTexture,
@@ -67,6 +69,10 @@ function Building({ place, seed }: { place: Place; seed: number }) {
         <meshBasicMaterial map={signTex} toneMapped={false} />
       </mesh>
       <LightPool x={0} z={d / 2 + 3} size={9} colour="#ffbf6e" opacity={0.35} />
+      {/* Water tanks on the roof, as on nearly every Dhaka building. */}
+      <Suspense fallback={null}>
+        <Placed name="tank" position={[-w / 2 + 2.4, h, -d / 2 + 1.4]} turn={seed % 2 ? 0.3 : -0.2} />
+      </Suspense>
     </group>
   );
 }
@@ -197,6 +203,11 @@ function Stall({ place }: { place: Place }) {
           <pointsMaterial map={glow} size={1.1} transparent opacity={0.35} depthWrite={false} blending={THREE.AdditiveBlending} />
         </points>
       </group>
+      <Suspense fallback={null}>
+        {/* A copper urn for cha on the counter, and somebody's Pulsar parked by the stall. */}
+        <Placed name="boiler" position={[2.6, 1.1, 3.6]} />
+        <Placed name="pulsar" position={[place.w * 0.42, 0, 5.4]} turn={-1.25} shadow={[1.1, 2.3]} />
+      </Suspense>
     </group>
   );
 }
@@ -295,12 +306,16 @@ function Car({ x, z, colour, turn = 0 }: { x: number; z: number; colour: string;
   );
 }
 
-/** RoadLedger: a rent-a-car garage with cars parked out front. */
+/** RoadLedger: a rent-a-car garage with a car and a microbus parked out front. */
 function Garage({ place }: { place: Place }) {
   return (
     <group>
-      <Car x={-5} z={place.d / 2 + 3.2} colour="#1f8a70" turn={0.15} />
-      <Car x={1} z={place.d / 2 + 3.4} colour="#d9a400" turn={-0.1} />
+      <Suspense fallback={<Car x={-5} z={place.d / 2 + 3.2} colour="#1f8a70" turn={0.15} />}>
+        <Placed name="corolla" position={[-5, 0, place.d / 2 + 3.4]} turn={0.15} shadow={[2.1, 4.9]} />
+      </Suspense>
+      <Suspense fallback={<Car x={1} z={place.d / 2 + 3.4} colour="#d9a400" turn={-0.1} />}>
+        <Placed name="hiace" position={[1.5, 0, place.d / 2 + 3.6]} turn={-0.1} shadow={[2.2, 5.0]} />
+      </Suspense>
     </group>
   );
 }

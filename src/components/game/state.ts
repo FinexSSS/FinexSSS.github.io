@@ -10,6 +10,9 @@ import { useSyncExternalStore } from "react";
 
 import { FIREFLIES, PLACES, START } from "./world";
 
+/** A fixed camera for close-up screenshots while developing; only switched on with ?photo in the URL. */
+export const photo = { on: false, x: 0, y: 0, z: 0, lx: 0, ly: 0, lz: 0 };
+
 export const input = {
   keys: new Set<string>(),
   /** Touch joystick, each from -1 to 1: x steers, y throttles (up is forward). */
