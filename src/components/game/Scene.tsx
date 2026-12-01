@@ -16,7 +16,7 @@ import Rain from "./Rain";
 import Rickshaw from "./Rickshaw";
 import { LAMP_SPOTS, pushOut, SOLIDS, TREE_SPOTS } from "./solids";
 import { type Surface, useSurface } from "./Surfaces";
-import { catchFirefly, getUi, input, markFound, photo, rider, setUi, unlock } from "./state";
+import { catchFirefly, getUi, input, markFound, NOT_STARTED, photo, rider, setUi, unlock } from "./state";
 import { facadeGlowTexture, facadeTexture, glowTexture, seeded } from "./textures";
 import { BOUNDS, FIREFLIES, PLACES, POND, RING, ringPath } from "./world";
 
@@ -549,7 +549,7 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
     const cz = rider.z - fz * back;
     look.set(rider.x + fx * 5, 1.4, rider.z + fz * 5);
     // The opening shot: from high over the street, swooping down behind the rickshaw.
-    const since = rider.startedAt < 0 ? 0 : performance.now() / 1000 - rider.startedAt;
+    const since = rider.startedAt === NOT_STARTED ? 0 : performance.now() / 1000 - rider.startedAt;
     const intro = Math.min(1, since / 2.8);
     if (intro < 1) {
       const e = 1 - (1 - intro) ** 3;

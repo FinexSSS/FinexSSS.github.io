@@ -19,6 +19,9 @@ export const input = {
   stick: { x: 0, y: 0 },
 };
 
+/** `rider.startedAt` before the ride begins. */
+export const NOT_STARTED = -1e9;
+
 export const rider = {
   x: START.x,
   z: START.z,
@@ -31,8 +34,9 @@ export const rider = {
   bellAt: 0,
   /** Current steering, -1 to 1, so the body leans into turns. */
   lean: 0,
-  /** When the ride began (seconds, performance clock), for the opening camera move. */
-  startedAt: -1,
+  /** When the ride began (seconds, performance clock), for the opening camera move; NOT_STARTED
+   * before that. (It can be negative: reduced motion skips the move by starting it in the past.) */
+  startedAt: -1e9,
 };
 
 export type Achievement = { id: string; title: string; text: string };
