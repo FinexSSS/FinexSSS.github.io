@@ -876,9 +876,14 @@ export function routeTo(slug: string) {
   const n = ring.length;
   const forward = (to - from + n) % n;
   const step = forward <= n / 2 ? 1 : -1;
+  const count = step === 1 ? forward : n - forward;
+  // To a shop, leave the road two points (8 m) early, so the last stretch is a shallow diagonal to
+  // the kerb and the rickshaw stops along the road, not facing the shop.
+  const shop = place.kind !== "pond" && place.kind !== "tree";
+  const end = shop && count > 2 ? (to - 2 * step + n) % n : to;
   const pts: { x: number; z: number }[] = [];
-  for (let i = from; i !== to; i = (i + step + n) % n) pts.push(ring[i]);
-  pts.push(ring[to], goal);
+  for (let i = from; i !== end; i = (i + step + n) % n) pts.push(ring[i]);
+  pts.push(ring[end], goal);
   rider.route = pts;
 }
 
