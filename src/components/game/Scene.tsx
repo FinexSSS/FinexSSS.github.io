@@ -214,7 +214,7 @@ function Lamps({ beams }: { beams: boolean }) {
       {beams && (
         <instancedMesh ref={cones} args={[undefined, undefined, spots.length]} renderOrder={2}>
           <cylinderGeometry args={[0.3, 3.2, 7.6, 20, 1, true]} />
-          <meshBasicMaterial map={beam} color="#ffd59a" transparent opacity={0.07} depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} />
+          <meshBasicMaterial map={beam} color="#ffd59a" transparent opacity={0.07} depthWrite={false} side={THREE.DoubleSide} forceSinglePass blending={THREE.AdditiveBlending} toneMapped={false} />
         </instancedMesh>
       )}
     </group>

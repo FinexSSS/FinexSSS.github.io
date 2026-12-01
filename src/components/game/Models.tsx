@@ -59,9 +59,25 @@ const prepared = new WeakSet<object>();
 
 /** On weak devices, swap each model's physically based materials for Lambert ones: the same colours
  * and textures, far less lighting maths per pixel. Done once per model; copies share the result. */
+/**
+ * three.js draws a see-through, two-sided material twice a frame (back faces, then front) and
+ * re-checks its shader both times. Drawn once it looks the same for glass, hair and glows.
+ */
+export function singlePass(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const m of ([] as THREE.Material[]).concat(mesh.material)) {
+      if (m.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true;
+    }
+  });
+}
+
 function prepare(gltf: GLTF) {
-  if (prepared.has(gltf) || !settingsFor(initialTier()).simpleMaterials) return;
+  if (prepared.has(gltf)) return;
   prepared.add(gltf);
+  singlePass(gltf.scene);
+  if (!settingsFor(initialTier()).simpleMaterials) return;
   const swap = (m: THREE.Material) => {
     const s = m as THREE.MeshStandardMaterial;
     if (!s.isMeshStandardMaterial) return m;
@@ -80,6 +96,7 @@ function prepare(gltf: GLTF) {
         alphaTest: s.alphaTest,
         side: s.side,
         vertexColors: s.vertexColors,
+        forceSinglePass: s.forceSinglePass,
       });
       simpler.set(s, l);
     }

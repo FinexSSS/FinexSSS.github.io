@@ -903,7 +903,7 @@ function Pond() {
       </group>
       <mesh position={[0, 6, 0]}>
         <planeGeometry args={[18, 4.5]} />
-        <meshBasicMaterial map={title} transparent depthWrite={false} toneMapped={false} side={THREE.DoubleSide} />
+        <meshBasicMaterial map={title} transparent depthWrite={false} toneMapped={false} side={THREE.DoubleSide} forceSinglePass />
       </mesh>
       <LightPool x={0} z={0} size={10} colour="#cda4ec" opacity={0.55} />
       {/* The lavender haze over the whole pond. */}

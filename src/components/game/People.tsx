@@ -13,7 +13,7 @@ import { type GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 
-import { ContactShadow } from "./Models";
+import { ContactShadow, singlePass } from "./Models";
 import { accentOf } from "./Places";
 import { initialTier, isPhone, settingsFor, type Tier } from "./quality";
 import { pushOut, roadside, SOLIDS } from "./solids";
@@ -49,9 +49,21 @@ function useAssets(): Assets {
   );
   return useMemo(() => {
     const bodies: Record<string, GLTF> = {};
-    who.forEach((w, i) => (bodies[w] = loaded[i]));
+    who.forEach((w, i) => {
+      bodies[w] = loaded[i];
+      singlePass(loaded[i].scene);
+    });
     return { bodies, clips: { m: loaded[who.length].animations, f: loaded[who.length + 1].animations } };
   }, [loaded, who]);
+}
+
+/** Two skeletons are the same if they move the same bones with the same bind pose. */
+function sameBinding(a: THREE.Skeleton, b: THREE.Skeleton) {
+  if (a.bones.length !== b.bones.length) return false;
+  for (let i = 0; i < a.bones.length; i++) {
+    if (a.bones[i] !== b.bones[i] || !a.boneInverses[i].equals(b.boneInverses[i])) return false;
+  }
+  return true;
 }
 
 /** Beyond this, people are not drawn: at night, down the street, they are a few pixels tall (and
@@ -64,20 +76,33 @@ class Person {
   mixer: THREE.AnimationMixer;
   actions = new Map<Clip, THREE.AnimationAction>();
   current: Clip | null = null;
-  /** Time not yet given to the mixer: people far away are animated every third frame. */
+  /** Time not yet given to the mixer: people further away are animated every few frames. */
   owed = 0;
   frame = 0;
-  /** Advance the animation; far from the rickshaw only now and then, with the time saved up, and
-   * not at all (nor drawn) once out of sight down the street. */
-  tick(dt: number) {
+  /** The body's skeletons (one, normally), and whether its bones moved this frame. */
+  skeletons: THREE.Skeleton[] = [];
+  dirty = true;
+  /** Advance the animation: every frame up close, every second or fourth frame further off (with
+   * the time saved up), and not at all, nor drawn, once out of sight down the street. Someone who
+   * stands still and was not animated this frame keeps last frame's bones: three.js is told not to
+   * work their skeleton out again. */
+  tick(dt: number, moving = false) {
     this.owed = Math.min(this.owed + dt, 1);
     const d = Math.hypot(this.root.position.x - rider.x, this.root.position.z - rider.z);
-    this.root.visible = d < viewDistance();
-    if (!this.root.visible) return;
-    this.frame = (this.frame + 1) % 3;
-    if (d > 25 && this.frame !== 0) return;
-    this.mixer.update(this.owed);
-    this.owed = 0;
+    const visible = d < viewDistance();
+    this.root.visible = visible;
+    let animated = false;
+    if (visible) {
+      this.frame = (this.frame + 1) % 4;
+      const every = d > 25 ? 4 : d > 12 || !moving ? 2 : 1;
+      if (this.frame % every === 0) {
+        this.mixer.update(this.owed);
+        this.owed = 0;
+        animated = true;
+      }
+    }
+    this.dirty = visible && (animated || moving);
+    this.root.matrixWorldAutoUpdate = this.dirty;
   }
   constructor(assets: Assets, public who: Who, tint?: THREE.ColorRepresentation) {
     const body = cloneSkinned(assets.bodies[who].scene);
@@ -100,7 +125,20 @@ class Person {
       if (!mesh.isSkinnedMesh) return;
       mesh.frustumCulled = false;
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(dye) : dye(mesh.material);
+      // Cloning gives each part of the body (clothes, head, hair) its own copy of the same
+      // skeleton, and three.js works out and uploads every copy every frame. Parts bound the same
+      // way share one.
+      const same = this.skeletons.find((k) => sameBinding(k, mesh.skeleton));
+      if (same) mesh.bind(same, mesh.bindMatrix);
+      else this.skeletons.push(mesh.skeleton);
     });
+    // Between animation frames, someone standing still keeps last frame's bones (see tick).
+    for (const k of this.skeletons) {
+      const update = k.update.bind(k);
+      k.update = () => {
+        if (this.dirty) update();
+      };
+    }
     this.root.add(body);
     this.mixer = new THREE.AnimationMixer(body);
     for (const clip of assets.clips[who[0] as "m" | "f"]) this.actions.set(clip.name as Clip, this.mixer.clipAction(clip));
@@ -275,7 +313,7 @@ function stepCrowd(crowd: CrowdState, dt: number) {
     if (walk) walk.timeScale = speed / WALK_SPEED;
     w.person.root.position.set(free.x, 0, free.z);
     w.person.root.rotation.y = here.heading + (w.dir < 0 ? Math.PI : 0);
-    w.person.tick(dt);
+    w.person.tick(dt, true);
     PEOPLE_BODIES.push({ x: free.x, z: free.z, r: 0.35 });
   }
   for (const person of crowd.still) {
@@ -418,7 +456,7 @@ export function PassengerPerson() {
       </group>
       <mesh ref={beacon} visible={false}>
         <cylinderGeometry args={[1.3, 1.3, 28, 20, 1, true]} />
-        <meshBasicMaterial ref={beaconMat} map={beam} transparent depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} />
+        <meshBasicMaterial ref={beaconMat} map={beam} transparent depthWrite={false} side={THREE.DoubleSide} forceSinglePass blending={THREE.AdditiveBlending} toneMapped={false} />
       </mesh>
       <ContactShadowAt />
     </>
