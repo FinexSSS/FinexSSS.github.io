@@ -17,7 +17,7 @@ import { ContactShadow, singlePass } from "./Models";
 import { accentOf } from "./Places";
 import { initialTier, isPhone, settingsFor, type Tier } from "./quality";
 import { pushOut, roadside, SOLIDS } from "./solids";
-import { getUi, rider } from "./state";
+import { getUi, rider, setUi, type Trip } from "./state";
 import { glowTexture, glyphTexture, seeded } from "./textures";
 import { type PlaceKind, PLACES, POND, RING, SHOP, STALL, VENDORS } from "./world";
 
@@ -63,6 +63,51 @@ function useAssets(): Assets {
   }, [loaded, who]);
 }
 
+/** What someone on the street is doing, which decides what they say when asked for a ride. */
+export type Role = "walker" | "worker" | "sitter" | "puller";
+
+/** Someone on the street who could be asked for a ride, and where they were before. */
+type StreetPerson = {
+  person: Person;
+  role: Role;
+  home: { x: number; y: number; z: number; heading: number; clip: Clip };
+  /** Taken away from what they were doing: talking the fare over, or riding. */
+  borrowed: boolean;
+  askedAt: number;
+};
+
+/** Everyone on the street (Crowd fills it). */
+export const STREET: StreetPerson[] = [];
+
+/** The closest person to (x, z), within a few metres, not asked in the last 45 s. */
+export function nearestAskable(x: number, z: number) {
+  const now = performance.now() / 1000;
+  let best: { index: number; entry: StreetPerson } | null = null;
+  let bestD = 3.8;
+  STREET.forEach((entry, index) => {
+    if (entry.borrowed || now - entry.askedAt < 45 || !entry.person.root.visible) return;
+    const p = entry.person.root.position;
+    const d = Math.hypot(p.x - x, p.z - z);
+    if (d < bestD) {
+      bestD = d;
+      best = { index, entry };
+    }
+  });
+  return best as { index: number; entry: StreetPerson } | null;
+}
+
+/** Someone asked on the street goes back to what they were doing, where they were doing it. */
+export function giveBack(i: number) {
+  const s = STREET[i];
+  if (!s) return;
+  s.borrowed = false;
+  s.person.root.position.set(s.home.x, s.home.y, s.home.z);
+  s.person.root.rotation.y = s.home.heading;
+  s.person.play(s.home.clip, 0.3);
+}
+
+const roleOf = (clip: Clip): Role => (clip === "sit" || clip === "drink" ? "sitter" : clip === "work" || clip === "worktable" || clip === "talk" ? "worker" : "walker");
+
 /** Two skeletons are the same if they move the same bones with the same bind pose. */
 function sameBinding(a: THREE.Skeleton, b: THREE.Skeleton) {
   if (a.bones.length !== b.bones.length) return false;
@@ -88,6 +133,8 @@ class Person {
   /** The body's skeletons (one, normally), and whether its bones moved this frame. */
   skeletons: THREE.Skeleton[] = [];
   dirty = true;
+  /** Their place on the street, if they have one. */
+  street: StreetPerson | null = null;
   /** Advance the animation: every frame up close, every second or fourth frame further off (with
    * the time saved up), and not at all, nor drawn, once out of sight down the street. Someone who
    * stands still and was not animated this frame keeps last frame's bones: three.js is told not to
@@ -222,13 +269,22 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     seen.set(w, n + 1);
     return new Person(assets, w, n > 0 ? TINTS[(n - 1) % TINTS.length] : undefined);
   };
+  STREET.length = 0;
+  const register = (person: Person, role: Role) => {
+    const pos = person.root.position;
+    const entry: StreetPerson = { person, role, home: { x: pos.x, y: pos.y, z: pos.z, heading: person.root.rotation.y, clip: person.current ?? "idle" }, borrowed: false, askedAt: -1e9 };
+    person.street = entry;
+    STREET.push(entry);
+    return person;
+  };
   const add = (loop: ReturnType<typeof loopOf>, w: Who, d: number, dir: 1 | -1, speed: number) => {
     const person = make(w);
     person.play("walk", 0, rand());
     walkers.push({ person, loop, d, dir, speed, aside: 0 });
+    register(person, "walker");
   };
   /** Someone standing or sitting at a place, at a spot measured from its wall (raised `y`, onto a stage). */
-  const at = (kind: PlaceKind, spot: Spot, w: Who, clip: Clip, y = 0) => {
+  const at = (kind: PlaceKind, spot: Spot, w: Who, clip: Clip, y = 0, role = roleOf(clip)) => {
     const place = PLACES.find((q) => q.kind === kind);
     if (!place) return null;
     const person = make(w);
@@ -239,7 +295,7 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     person.root.rotation.y = place.facing + spot.turn;
     person.play(clip, 0, rand());
     still.push(person);
-    return person;
+    return register(person, role);
   };
   /** Sitting on the bottola's edge round Yggdrasil, `a` round from east, facing out. */
   const tree = PLACES.find((q) => q.kind === "tree");
@@ -247,17 +303,17 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     tree && atWorld(tree.x + Math.cos(a) * (SHOP.bottola.r - 0.15), tree.z + Math.sin(a) * (SHOP.bottola.r - 0.15), Math.atan2(Math.cos(a), Math.sin(a)), w, "sit", SHOP.bottola.h - 0.45);
 
   /** Someone at a spot in the street's own coordinates, turned `heading`, raised `y` (a seat). */
-  const atWorld = (x: number, z: number, heading: number, w: Who, clip: Clip, y = 0) => {
+  const atWorld = (x: number, z: number, heading: number, w: Who, clip: Clip, y = 0, role = roleOf(clip)) => {
     const person = make(w);
     person.root.position.set(x, y, z);
     person.root.rotation.y = heading;
     person.play(clip, 0, rand());
     still.push(person);
-    return person;
+    return register(person, role);
   };
   /** A spot measured in a vendor's own space (x across, z towards the road). */
-  const near = (v: { x: number; z: number; facing: number }, lx: number, lz: number, turn: number, w: Who, clip: Clip) =>
-    atWorld(v.x + lx * Math.cos(v.facing) + lz * Math.sin(v.facing), v.z - lx * Math.sin(v.facing) + lz * Math.cos(v.facing), v.facing + turn, w, clip);
+  const near = (v: { x: number; z: number; facing: number }, lx: number, lz: number, turn: number, w: Who, clip: Clip, role = roleOf(clip)) =>
+    atWorld(v.x + lx * Math.cos(v.facing) + lz * Math.sin(v.facing), v.z - lx * Math.sin(v.facing) + lz * Math.cos(v.facing), v.facing + turn, w, clip, 0, role);
 
   add(POND_LOOP, pick(1), 0, 1, 1.1);
   add(FOOTPATH, pick(2), FOOTPATH.total * 0.18, -1, WALK_SPEED);
@@ -291,19 +347,19 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     // The cha seller with his flask at the university gate.
     at("university", { x: SHOP.gate.flask.x + 0.55, z: SHOP.gate.flask.z - 0.1, turn: -0.4 }, pickOf("m05"), "talk");
     // The pitha seller on her crate by the stoves, the fuchka-wala behind his cart.
-    near(VENDORS.pitha, -1.0, -0.5, 0.5, pickOf("f11"), "sit");
+    near(VENDORS.pitha, -1.0, -0.5, 0.5, pickOf("f11"), "sit", "worker");
     near(VENDORS.fuchka, 0, -0.62, 0, pickOf("m04"), "work");
   }
   if (full) {
     at("painter", { x: 4.55, z: 2.95, turn: 2.23 }, pickOf("m17"), "work");
     at("depot", { x: SHOP.copy.counter.x, z: 0.3, turn: 0 }, pickOf("m05"), "talk");
     at("depot", { x: SHOP.copy.counter.x + 0.6, z: SHOP.copy.counter.z + 0.85, turn: Math.PI }, pickOf("f06"), "idle");
-    at("archive", { x: SHOP.books.chair.x, z: SHOP.books.chair.z, turn: SHOP.books.chair.turn }, pickOf("m04"), "sit");
+    at("archive", { x: SHOP.books.chair.x, z: SHOP.books.chair.z, turn: SHOP.books.chair.turn }, pickOf("m04"), "sit", 0, "worker");
     at("repair", { x: -6, z: 1.6, turn: 0.5 }, pickOf("f11"), "sit");
     at("school", { x: 7.45, z: 3.4, turn: -1.34 }, pickOf("m05"), "talk");
     at("stall", STALL.chairSitter, pickOf("f06"), "sit");
     // The rent-a-car man at his desk; a student reading the notices at the university gate.
-    at("garage", SHOP.rent.chair, pickOf("m15"), "sit");
+    at("garage", SHOP.rent.chair, pickOf("m15"), "sit", 0, "worker");
     // Another on the bottola; someone on the ghat's wall; the audience; the evening batch.
     onBottola(Math.PI * 0.72, pickOf("m05"));
     atWorld(SHOP.ghat.x - (SHOP.ghat.w + 0.5) / 2, SHOP.ghat.z - 0.85, Math.PI, pickOf("f06"), "sit", 0.05);
@@ -315,11 +371,11 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     at("university", { x: SHOP.gate.notice.x + 0.3, z: SHOP.gate.notice.z + 0.75, turn: Math.PI }, pickOf("f11"), "idle");
     at("school", { x: 3.7, z: 4.28, turn: Math.PI - 0.05 }, pickOf("f06"), "sit");
     at("garage", { x: -3.5, z: 3.1, turn: -Math.PI / 2 }, pickOf("m04"), "worktable");
-    at("office", { x: 4.3, z: 1.05, turn: -0.3 }, pickOf("m17"), "sit");
+    at("office", { x: 4.3, z: 1.05, turn: -0.3 }, pickOf("m17"), "sit", 0, "worker");
     // Someone eating fuchka at the cart, and a puller resting in his parked rickshaw.
     near(VENDORS.fuchka, 0.55, 1.05, Math.PI, pickOf("m15"), "drink");
     const r = VENDORS.rickshaws[0];
-    atWorld(r.x + SEAT.z * Math.sin(r.heading), r.z + SEAT.z * Math.cos(r.heading), r.heading, pickOf("m05"), "sit", SEAT.y);
+    atWorld(r.x + SEAT.z * Math.sin(r.heading), r.z + SEAT.z * Math.cos(r.heading), r.heading, pickOf("m05"), "sit", SEAT.y, "puller");
   }
   return { walkers, still, cups };
 }
@@ -332,6 +388,7 @@ const finger = new THREE.Vector3();
 function stepCrowd(crowd: CrowdState, dt: number) {
   PEOPLE_BODIES.length = 0;
   for (const w of crowd.walkers) {
+    if (w.person.street?.borrowed) continue;
     const here = w.loop.at(w.d);
     // Away from the road (or the pond): the side to step to.
     const nx = Math.cos(here.heading);
@@ -351,6 +408,7 @@ function stepCrowd(crowd: CrowdState, dt: number) {
     PEOPLE_BODIES.push({ x: free.x, z: free.z, r: 0.35 });
   }
   for (const person of crowd.still) {
+    if (person.street?.borrowed) continue;
     person.tick(dt);
     PEOPLE_BODIES.push({ x: person.root.position.x, z: person.root.position.z, r: 0.35 });
   }
@@ -385,6 +443,7 @@ export function Crowd() {
       for (const cup of c.cups) g.remove(cup.mesh);
       crowd.current = null;
       PEOPLE_BODIES.length = 0;
+      STREET.length = 0;
     };
   }, [assets, tier]);
 
@@ -402,7 +461,60 @@ const WAVING = { f: [0.2, 0.42], m: [0.25, 0.68] } as const;
 // at chair height, so the body is raised to the rickshaw's seat.
 const SEAT = { x: 0, y: 0.52, z: -0.62 };
 
-/** The passenger: someone different each time, waving on the footpath, then sitting in the rickshaw. */
+/** What the passenger controller remembers between frames. */
+type Ride = {
+  people: Person[];
+  trip: Trip | null;
+  person: Person | null;
+  /** One of the passenger controller's own bodies (not someone borrowed from the street). */
+  own: boolean;
+  phase: Trip["phase"] | null;
+  /** Seconds into the phase, and how far into climbing on (or down), 0 to 1, or -1. */
+  t: number;
+  climb: number;
+  /** Which side of the rickshaw they get on and off (-1 left, 1 right), and where a move began. */
+  side: number;
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+};
+
+const tmpA = new THREE.Vector3();
+const ease = (k: number) => k * k * (3 - 2 * k);
+
+/** A point in the rickshaw's own space (x across, z forwards) in the street's. */
+function onRickshaw(x: number, y: number, z: number, out: THREE.Vector3) {
+  const c = Math.cos(rider.heading);
+  const sn = Math.sin(rider.heading);
+  return out.set(rider.x + x * c + z * sn, y, rider.z - x * sn + z * c);
+}
+
+/** Walk `p` towards (x, z) at walking pace; true when there. */
+function walkTo(p: Person, x: number, z: number, dt: number) {
+  const pos = p.root.position;
+  const dx = x - pos.x;
+  const dz = z - pos.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.08) return true;
+  const step = Math.min(d, WALK_SPEED * dt);
+  pos.x += (dx / d) * step;
+  pos.z += (dz / d) * step;
+  pos.y = 0;
+  turnTo(p, Math.atan2(dx, dz), dt);
+  p.play("walk", 0.25);
+  return false;
+}
+
+/** Turn `p` smoothly to face `heading`. */
+function turnTo(p: Person, heading: number, dt: number) {
+  const r = p.root.rotation;
+  r.y += Math.atan2(Math.sin(heading - r.y), Math.cos(heading - r.y)) * Math.min(1, dt * 6);
+}
+
+/**
+ * The passenger: someone different each time (or someone asked on the street). They wave on the
+ * footpath, turn to talk, walk to the rickshaw's side and climb onto the seat, ride, and at the end
+ * step down and walk to the door.
+ */
 export function PassengerPerson() {
   const assets = useAssets();
   const group = useRef<THREE.Group>(null);
@@ -412,7 +524,7 @@ export function PassengerPerson() {
   const taka = useMemo(() => glyphTexture("৳", "#ffcf6e", "#00000000", 256), []);
   const glow = useMemo(() => glowTexture("#ffcf6e"), []);
   const beam = useMemo(() => beamTexture(), []);
-  const state = useRef<{ people: Person[]; trip: object | null; person: Person | null }>({ people: [], trip: null, person: null });
+  const state = useRef<Ride>({ people: [], trip: null, person: null, own: true, phase: null, t: 0, climb: -1, side: -1, from: new THREE.Vector3(), to: new THREE.Vector3() });
 
   useLayoutEffect(() => {
     const g = group.current;
@@ -423,7 +535,7 @@ export function PassengerPerson() {
       person.root.matrixWorldAutoUpdate = false;
       g.add(person.root);
     }
-    state.current = { people, trip: null, person: null };
+    state.current.people = people;
     return () => {
       for (const person of people) g.remove(person.root);
     };
@@ -433,34 +545,93 @@ export function PassengerPerson() {
     const dt = Math.min(rawDt, 0.05);
     const trip = getUi().trip;
     const s = state.current;
-    // A new trip: a different person (never the same twice in a row).
-    if (trip !== s.trip && (!trip || !s.trip || trip.at !== (s.trip as { at?: unknown }).at)) {
-      if (s.person) {
+    const t = clock.elapsedTime;
+
+    // A different passenger: a new waiting person (never the same body twice running), or someone
+    // from the street.
+    const same = trip && s.trip && trip.at === s.trip.at && trip.borrowed === s.trip.borrowed;
+    if (!same) {
+      if (s.person && s.own) {
         s.person.root.visible = false;
         s.person.root.matrixWorldAutoUpdate = false;
       }
-      const others = s.people.filter((q) => q !== s.person);
-      s.person = trip ? (others[Math.floor(Math.random() * others.length)] ?? s.people[0] ?? null) : null;
+      s.person = null;
+      if (trip?.borrowed !== undefined) {
+        s.person = STREET[trip.borrowed]?.person ?? null;
+        s.own = false;
+      } else if (trip) {
+        const others = s.people.filter((q) => q !== s.person);
+        s.person = others[Math.floor(Math.random() * others.length)] ?? s.people[0] ?? null;
+        s.own = true;
+        if (s.person) {
+          s.person.root.position.set(trip.at.x, 0, trip.at.z);
+          s.person.root.rotation.set(0, Math.atan2(-trip.at.nx, -trip.at.nz), 0);
+        }
+      }
+      s.phase = null;
     }
     s.trip = trip;
-    if (beacon.current) beacon.current.visible = !!trip && trip.phase === "riding";
-    if (marker.current) marker.current.visible = !!trip && trip.phase === "waiting";
     const p = s.person;
+
+    // The phase has changed: remember where things started.
+    if (trip && p && trip.phase !== s.phase) {
+      s.phase = trip.phase;
+      s.t = 0;
+      s.climb = -1;
+      if (trip.phase === "boarding") {
+        // Get on from whichever side they are on.
+        const c = Math.cos(rider.heading);
+        const sn = Math.sin(rider.heading);
+        const lx = (p.root.position.x - rider.x) * c - (p.root.position.z - rider.z) * sn;
+        s.side = lx < 0 ? -1 : 1;
+      }
+      if (trip.phase === "leaving") {
+        // Step down from wherever the seat is now, to that side, then walk off.
+        if (p.root.position.y > 0.2) {
+          s.from.copy(p.root.position);
+          onRickshaw(s.side * 0.95, 0, SEAT.z, s.to);
+          s.climb = 0;
+        }
+      }
+    }
+    s.t += dt;
+
+    if (beacon.current) beacon.current.visible = !!trip && (trip.phase === "riding" || trip.phase === "boarding");
+    if (marker.current) marker.current.visible = !!trip && trip.phase === "waiting";
     if (!trip || !p) return;
     p.root.visible = true;
     p.root.matrixWorldAutoUpdate = true;
-    const t = clock.elapsedTime;
+    const male = p.who[0] === "m";
+
     if (trip.phase === "waiting") {
-      p.root.position.set(trip.at.x, 0, trip.at.z);
-      p.root.rotation.set(0, Math.atan2(-trip.at.nx, -trip.at.nz), 0);
       p.play("wave", 0.2);
-      if (marker.current) {
-        marker.current.position.set(trip.at.x, 2.35 + Math.sin(t * 2.4) * 0.12, trip.at.z);
+      if (marker.current) marker.current.position.set(trip.at.x, 2.35 + Math.sin(t * 2.4) * 0.12, trip.at.z);
+    } else if (trip.phase === "talking") {
+      // Standing people turn to the rickshaw; someone sitting stays in their seat.
+      if (p.current !== "sit") {
+        turnTo(p, Math.atan2(rider.x - p.root.position.x, rider.z - p.root.position.z), dt);
+        p.play(male ? "talk" : "idle", 0.3);
       }
-    } else {
-      const c = Math.cos(rider.heading);
-      const sn = Math.sin(rider.heading);
-      p.root.position.set(rider.x + SEAT.x * c + SEAT.z * sn, SEAT.y, rider.z - SEAT.x * sn + SEAT.z * c);
+    } else if (trip.phase === "boarding") {
+      onRickshaw(s.side * 0.95, 0, SEAT.z, tmpA);
+      if (s.climb < 0) {
+        if (walkTo(p, tmpA.x, tmpA.z, dt)) {
+          s.climb = 0;
+          s.from.copy(p.root.position);
+          p.play("sit", 0.35);
+        }
+      } else {
+        // Climbing on: up and across onto the seat, turning to face forwards.
+        s.climb = Math.min(1, s.climb + dt / 0.75);
+        const k = ease(s.climb);
+        onRickshaw(SEAT.x, SEAT.y, SEAT.z, s.to);
+        p.root.position.lerpVectors(s.from, s.to, k);
+        p.root.position.y = SEAT.y * Math.min(1, k * 1.4);
+        turnTo(p, rider.heading, dt * 1.5);
+        if (s.climb >= 1) setUi({ trip: { ...trip, phase: "riding" } });
+      }
+    } else if (trip.phase === "riding" || trip.phase === "arriving") {
+      onRickshaw(SEAT.x, SEAT.y, SEAT.z, p.root.position);
       p.root.rotation.set(0, rider.heading, 0);
       p.play("sit", 0.25);
       const place = PLACES.find((q) => q.slug === trip.to);
@@ -468,6 +639,28 @@ export function PassengerPerson() {
         beacon.current.position.set(place.anchor.x, 14, place.anchor.z);
         beaconMat.current.color.set(accentOf(place.slug));
         beaconMat.current.opacity = 0.42 + Math.sin(t * 2.2) * 0.12;
+      }
+    } else if (trip.phase === "leaving") {
+      if (s.climb >= 0 && s.climb < 1) {
+        // Stepping down off the seat to the side.
+        s.climb = Math.min(1, s.climb + dt / 0.6);
+        const k = ease(s.climb);
+        p.root.position.lerpVectors(s.from, s.to, k);
+        p.root.position.y = s.from.y * (1 - k);
+        p.play("idle", 0.3);
+      } else {
+        // Then off on foot, to the door (or away along the footpath).
+        const goal = trip.leaveTo ?? { x: trip.at.x, z: trip.at.z };
+        const there = walkTo(p, goal.x, goal.z, dt);
+        if (there || s.t > 7) {
+          if (s.own) {
+            p.root.visible = false;
+            p.root.matrixWorldAutoUpdate = false;
+          } else if (trip.borrowed !== undefined) giveBack(trip.borrowed);
+          s.person = null;
+          setUi({ trip: null });
+          return;
+        }
       }
     }
     p.mixer.update(dt);

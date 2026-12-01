@@ -469,6 +469,16 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
     let throttle = ui.started ? THREE.MathUtils.clamp(manualThrottle, -1, 1) : 0;
     let steer = ui.started ? THREE.MathUtils.clamp(manualSteer, -1, 1) : 0;
 
+    // While someone is talking, climbing on or paying, the rickshaw waits for them.
+    const tp = ui.trip?.phase;
+    const waiting = ui.dialog !== null || tp === "talking" || tp === "boarding" || tp === "arriving";
+    if (waiting) {
+      throttle = 0;
+      steer = 0;
+      rider.route = [];
+      rider.speed *= Math.exp(-dt * 6);
+      if (Math.abs(rider.speed) < 0.05) rider.speed = 0;
+    }
     const manual = throttle !== 0 || steer !== 0;
     if (manual) rider.route = [];
     if (!rider.route.length) {

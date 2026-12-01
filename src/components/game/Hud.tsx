@@ -7,6 +7,7 @@ import { bySlug, media } from "@/content/projects";
 
 import { bell, setMuted, setRainSound, wakeAudio } from "./audio";
 import { accentOf } from "./Places";
+import { askNearby, choose } from "./Passenger";
 import { routeTo } from "./Scene";
 import { getUi, input, rider, setUi, unlock, useUi, view } from "./state";
 import { BOUNDS, FIREFLIES, PLACES, POND, RING, signOf } from "./world";
@@ -392,6 +393,98 @@ function Panel() {
   );
 }
 
+/**
+ * A conversation: speech bubbles over the person talking (at the bottom of the screen on a phone),
+ * their line in Bangla with English beneath, and the answers to choose from.
+ */
+function Talk({ small, touch }: { small: boolean; touch: boolean }) {
+  const ui = useUi();
+  const d = ui.dialog;
+  const box = useRef<HTMLDivElement>(null);
+  // On wide screens the bubble follows the speaker's head.
+  useEffect(() => {
+    if (!d || small) return;
+    let frame = 0;
+    const follow = () => {
+      const el = box.current;
+      const pt = view.toScreen?.(d.at.x, d.at.y, d.at.z);
+      if (el && pt) {
+        const w = el.offsetWidth;
+        const h = el.offsetHeight;
+        const x = Math.min(Math.max(pt.x - w / 2, 12), window.innerWidth - w - 12);
+        const y = Math.min(Math.max(pt.y - h - 18, 12), window.innerHeight - h - 12);
+        el.style.transform = `translate(${x}px, ${y}px)`;
+        el.style.opacity = "1";
+      }
+      frame = requestAnimationFrame(follow);
+    };
+    frame = requestAnimationFrame(follow);
+    return () => cancelAnimationFrame(frame);
+  }, [d, small]);
+  if (!d) return null;
+  return (
+    <div
+      ref={box}
+      role="dialog"
+      aria-label="Conversation"
+      className={
+        small
+          ? "pointer-events-auto absolute inset-x-3 bottom-[10.5rem] z-40"
+          : "pointer-events-auto absolute top-0 left-0 z-40 w-[24rem] opacity-0 transition-opacity duration-200"
+      }
+    >
+      <div className="flex flex-col gap-1.5">
+        {d.lines.map((l, i) => (
+          <div
+            key={`${d.step}-${i}`}
+            className={`peek-in max-w-[90%] rounded-2xl px-4 py-2 ${l.who === "you" ? "self-end rounded-br-sm bg-[#ffcf6e] text-[#1b1406]" : `${glass} self-start rounded-bl-sm text-[#f3ead7]`}`}
+          >
+            <p lang="bn" className="font-bangla text-[16px] leading-snug">
+              {l.bn}
+            </p>
+            <p className={`text-[12px] leading-snug ${l.who === "you" ? "text-[#5c4614]" : "text-[#a9a294]"}`}>{l.en}</p>
+          </div>
+        ))}
+      </div>
+      {d.options.length > 0 && (
+        <div className="mt-2 flex flex-wrap justify-end gap-2">
+          {d.options.map((o, i) => (
+            <button
+              key={o.id}
+              type="button"
+              onClick={() => choose(o.id)}
+              className={`${glass} inline-flex min-h-10 items-center gap-2 rounded-full px-3.5 py-1.5 text-left text-[#f3ead7] hover:border-[#ffcf6e]/60`}
+            >
+              {!touch && <span className="font-mono text-[11px] text-[#ffcf6e]">{i + 1}</span>}
+              <span lang="bn" className="font-bangla text-[15px]">
+                {o.bn}
+              </span>
+              <span className="text-[12px] text-[#a9a294]">{o.en}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Someone close enough to ask for a ride: a button (and the T key). */
+function AskButton({ touch }: { touch: boolean }) {
+  const ui = useUi();
+  if (!ui.ask || ui.dialog || ui.open || ui.trip) return null;
+  return (
+    <div className={`pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4 ${ui.near ? "bottom-[19rem] sm:bottom-[11.5rem]" : "bottom-[10.5rem] sm:bottom-8"}`}>
+      <button type="button" onClick={askNearby} className={`${glass} peek-in pointer-events-auto inline-flex items-center gap-2 rounded-full px-4 py-2 text-[#f3ead7]`}>
+        {!touch && <span className="rounded border border-white/25 px-1.5 font-mono text-[11px] text-[#ffcf6e]">T</span>}
+        <span lang="bn" className="font-bangla text-[15px]">
+          যাবেন নাকি?
+        </span>
+        <span className="text-[13px] text-[#a9a294]">ask {ui.ask} for a ride</span>
+      </button>
+    </div>
+  );
+}
+
 /** What the passenger says, and where they are going. */
 function TripBanner() {
   const ui = useUi();
@@ -405,9 +498,22 @@ function TripBanner() {
       </div>
     );
   }
-  if (!trip || ui.open || ui.toast) return null;
+  if (!trip || ui.open || ui.toast || ui.dialog) return null;
   const project = bySlug(trip.to);
   if (!project) return null;
+  if (trip.phase === "talking" || trip.phase === "arriving" || trip.phase === "leaving") return null;
+  if (trip.phase === "boarding") {
+    return (
+      <div className="pointer-events-none absolute inset-x-0 top-[11.5rem] z-30 flex justify-center px-4 sm:top-6" role="status">
+        <p className={`${glass} rounded-full px-5 py-2 text-[13px] text-[#d9d2c3]`}>
+          <span lang="bn" className="font-bangla">
+            উঠছেন…
+          </span>{" "}
+          getting on, hold on a moment
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="pointer-events-none absolute inset-x-0 top-[11.5rem] z-30 flex justify-center px-4 sm:top-6" role="status">
       {trip.phase === "waiting" ? (
@@ -417,11 +523,11 @@ function TripBanner() {
       ) : (
         <div className={`${glass} max-w-md rounded-2xl px-5 py-3 text-center text-[#f3ead7]`}>
           <p lang="bn" className="font-bangla text-[17px]">
-            “ভাই, {project.nameBn ?? project.name} যাবেন?”
+            গন্তব্য: {project.nameBn ?? project.name}
           </p>
           <p className="mt-1 text-[13px] text-[#a9a294]">
-            Take them to <span style={{ color: accentOf(project.slug) }}>{project.name}</span>, under the light ·{" "}
-            <span className="font-mono text-[#ffcf6e]">৳{trip.fare}</span>
+            Take them to <span style={{ color: accentOf(project.slug) }}>{project.name}</span>, under the light, and stop there ·{" "}
+            <span className="font-mono text-[#ffcf6e]">৳{trip.agreed}</span>
           </p>
         </div>
       )}
@@ -574,14 +680,16 @@ export default function Hud({
           )}
           {!small && hint && !ui.near && (
             <p className="absolute bottom-5 left-5 z-10 max-w-[34rem] font-mono text-[12px] leading-relaxed text-[#a9a294]">
-              arrows / W A S D ride · H bell · E open or close a story
+              arrows / W A S D ride · H bell · E open or close a story · T ask someone for a ride
               <br />
               stop beside someone waving to give them a ride
             </p>
           )}
           {touch && !ui.open && <TouchControls />}
           <TripBanner />
-          <Peek touch={touch} />
+          {!ui.dialog && <Peek touch={touch} />}
+          <AskButton touch={touch} />
+          <Talk small={small} touch={touch} />
           <Panel />
           <Toast />
         </>

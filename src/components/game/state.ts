@@ -60,14 +60,35 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "rain", title: "বৃষ্টি", text: "Riding in the monsoon rain. Mind the puddles." },
 ];
 
-/** A passenger: waiting at the roadside, then riding to a project. */
+/**
+ * A passenger. They wait at the roadside (or were asked on the street), talk the fare over, walk
+ * to the rickshaw and climb in, ride to a project, and at the end pay, step down and walk off.
+ */
 export type Trip = {
-  phase: "waiting" | "riding";
+  phase: "waiting" | "talking" | "boarding" | "riding" | "arriving" | "leaving";
   /** Where they wait, on the footpath, and which way the road is from there. */
   at: { x: number; z: number; nx: number; nz: number };
   /** The project they want to go to. */
   to: string;
+  /** The fair fare for the distance, and what was agreed. */
   fare: number;
+  agreed: number;
+  /** Someone from the street (an index into People.tsx's STREET) instead of a waiting passenger. */
+  borrowed?: number;
+  /** Paid and stepping down: they walk off towards here. */
+  leaveTo?: { x: number; z: number };
+};
+
+/** One line of a conversation: in Bangla, with English for those who do not read it. */
+export type Line = { who: "you" | "them"; bn: string; en: string };
+
+/** A conversation on screen: what has been said, the answers to choose from, and who is talking. */
+export type Dialog = {
+  step: string;
+  lines: Line[];
+  options: { id: string; bn: string; en: string }[];
+  /** The person's head, to place the speech bubble by. */
+  at: { x: number; y: number; z: number };
 };
 
 type Progress = { found: string[]; fireflies: number[]; achievements: string[]; earned: number; rides: number };
@@ -82,6 +103,10 @@ type UiState = Progress & {
   trip: Trip | null;
   /** The last fare, shown briefly. */
   paid: number | null;
+  /** A conversation with a passenger or someone on the street, if one is going on. */
+  dialog: Dialog | null;
+  /** Someone close enough to ask for a ride (what to call them), when the rickshaw is free. */
+  ask: string | null;
 };
 
 const STORAGE = "nightride:v1";
@@ -106,7 +131,7 @@ function load(): Progress {
   return { found: [], fireflies: [], achievements: [], earned: 0, rides: 0 };
 }
 
-let state: UiState = { ...load(), started: false, near: null, open: null, toast: null, sound: true, rain: false, trip: null, paid: null };
+let state: UiState = { ...load(), started: false, near: null, open: null, toast: null, sound: true, rain: false, trip: null, paid: null, dialog: null, ask: null };
 const listeners = new Set<() => void>();
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 const queue: Achievement[] = [];
@@ -196,7 +221,7 @@ let paidTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** A passenger has arrived: count the fare and the ride. */
 export function deliver(fare: number) {
-  state = { ...state, trip: null, earned: state.earned + fare, rides: state.rides + 1, paid: fare };
+  state = { ...state, earned: state.earned + fare, rides: state.rides + 1, paid: fare };
   persist();
   emit();
   clearTimeout(paidTimer);

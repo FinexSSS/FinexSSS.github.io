@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { audioState, chime, coins, fanfare, pauseAudio, setCitySound, setMuted, setRainSound, sparkle, stopAll, wakeAudio } from "./audio";
 import Hud, { ringBell } from "./Hud";
+import { askNearby, choose } from "./Passenger";
 import { PEOPLE_BODIES } from "./People";
 import { preloadFirstModels } from "./Models";
 import { guessTier, startTier } from "./quality";
@@ -102,6 +103,15 @@ export default function Game({ onReady, onSite }: { onReady: () => void; onSite:
         input.keys.add(e.code);
       }
       if (e.code === "KeyH") ringBell();
+      // In a conversation: 1 to 3 answer, Esc says no.
+      if (ui.dialog) {
+        const i = ["Digit1", "Digit2", "Digit3", "Numpad1", "Numpad2", "Numpad3"].indexOf(e.code) % 3;
+        const option = ui.dialog.options[i];
+        if (i >= 0 && option && !e.repeat) choose(option.id);
+        if (e.code === "Escape") choose("no");
+        return;
+      }
+      if (e.code === "KeyT" && !e.repeat) askNearby();
       // E opens the story of the place you are at, and closes it again.
       if (e.code === "KeyE" && e.repeat) return;
       if (e.code === "KeyE" && ui.open) setUi({ open: null });
