@@ -5,7 +5,7 @@ import urllib.parse
 import urllib.request
 
 S = os.path.dirname(os.path.abspath(__file__))
-OUT = "D:/pROJECTS/portfolio/assets-src/rocketbox"
+OUT = os.path.join(S, "..", "..", "assets-src", "rocketbox")
 RAW = "https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/master/"
 UA = {"User-Agent": "portfolio-asset-fetch"}
 

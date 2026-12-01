@@ -16,7 +16,7 @@ import urllib.request
 import websocket
 
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-OUT = "D:/pROJECTS/portfolio/assets-src/rocketbox/glb"
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets-src", "rocketbox", "glb")
 AVATARS = ["Male_Adult_04", "Male_Adult_05", "Male_Adult_15", "Male_Adult_17", "Female_Adult_06", "Female_Adult_11"]
 
 profile = tempfile.mkdtemp(prefix="cdp-game-rb-")

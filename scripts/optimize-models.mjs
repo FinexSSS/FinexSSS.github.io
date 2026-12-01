@@ -50,7 +50,7 @@ const MODELS = {
   enamelpot: { path: "polyhaven/pot_enamel_01/pot_enamel_01.gltf", keepScale: true, ratio: 0.5, tex: 256, bumps: false },
   tyre: { path: "polyhaven/old_tyre/old_tyre.gltf", keepScale: true, ratio: 0.4, tex: 256, bumps: false },
   stool: { path: "polyhaven/folding_wooden_stool/folding_wooden_stool.gltf", keepScale: true, ratio: 0.5, tex: 256, bumps: false },
-  // People from Microsoft Rocketbox (MIT), converted from FBX in the browser (see the README in assets-src/rocketbox).
+  // People from Microsoft Rocketbox (MIT), converted from FBX in the browser (see scripts/rocketbox/README.md).
   "person-m04": { path: "rocketbox/glb/Male_Adult_04.glb", height: 1.76, ratio: 1, tex: 512, bumps: false, skinned: true },
   "person-m05": { path: "rocketbox/glb/Male_Adult_05.glb", height: 1.72, ratio: 1, tex: 512, bumps: false, skinned: true },
   "person-m15": { path: "rocketbox/glb/Male_Adult_15.glb", height: 1.74, ratio: 1, tex: 512, bumps: false, skinned: true },
@@ -210,8 +210,10 @@ function trimAnimations(limit) {
       for (const sampler of anim.listSamplers()) {
         const keep = keepOf.get(sampler.getInput());
         const out = sampler.getOutput();
-        const size = out.getElementSize();
-        if (out.getCount() > keep) out.setArray(out.getArray().slice(0, keep * size));
+        // Cubic splines store an in-tangent, the value and an out-tangent per key.
+        const perKey = sampler.getInterpolation() === "CUBICSPLINE" ? 3 : 1;
+        const size = out.getElementSize() * perKey;
+        if (out.getCount() > keep * perKey) out.setArray(out.getArray().slice(0, keep * size));
       }
       for (const [input, keep] of keepOf) if (input.getCount() > keep) input.setArray(input.getArray().slice(0, keep));
     }

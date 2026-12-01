@@ -8,6 +8,7 @@ export const metadata: Metadata = {
   title: { absolute: "Shahariar Akram" },
   description:
     "Shahariar Akram, Computer Science student at BRAC University, Dhaka: systems tools in Rust, language tools for Bangla, and web apps. Read the projects, or ride a rickshaw through a 3D Dhaka street where each lit shop is one.",
+  alternates: { canonical: "/" },
 };
 
 export default function Home() {

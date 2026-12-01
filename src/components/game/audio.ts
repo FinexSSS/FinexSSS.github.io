@@ -28,7 +28,7 @@ function out() {
 
 function tone(freq: number, start: number, length: number, gain: number, type: OscillatorType = "sine", cutoff = 0) {
   const a = out();
-  if (!a || muted) return;
+  if (!a || muted || a.ctx.state !== "running") return;
   const o = a.ctx.createOscillator();
   const g = a.ctx.createGain();
   o.type = type;

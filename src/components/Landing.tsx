@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -69,7 +70,13 @@ export default function Landing() {
   const rest = useRef<HTMLDivElement>(null);
   const letters = useRef<HTMLDivElement>(null);
 
+  const busy = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
   const ride = useCallback((at?: { x: number; y: number }) => {
+    if (busy.current) return;
+    busy.current = true;
     wakeAudio();
     preloadGame();
     setMode("entering");
@@ -96,6 +103,8 @@ export default function Landing() {
 
   // To the site: the name rises into the header's place, the rest fades, the projects appear.
   const read = useCallback(() => {
+    if (busy.current) return;
+    busy.current = true;
     setMode("reading");
     const go = () => router.push("/work/");
     const h = name.current;
@@ -118,7 +127,7 @@ export default function Landing() {
         fill: "forwards",
       });
     }
-    setTimeout(go, 640);
+    timer.current = setTimeout(go, 640);
   }, [router]);
 
   // Keep the page still while the street is up.
@@ -192,15 +201,20 @@ export default function Landing() {
               </span>
               <span className="absolute right-6 bottom-6 font-mono text-[11px] text-[#a9a294]">keys or touch · 3 to 6 MB</span>
             </button>
-            <button
-              type="button"
-              onClick={read}
+            <Link
+              href="/work/"
+              onClick={(e) => {
+                // A plain click animates; a new tab or window works as a normal link.
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                read();
+              }}
               className="group flex flex-col rounded-2xl border border-border bg-surface p-6 text-left transition duration-300 hover:-translate-y-0.5 hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:hover:translate-y-0"
             >
               <span className="text-sm text-muted">or</span>
               <span className="mt-1 font-display text-2xl font-semibold">Read the portfolio →</span>
               <span className="mt-2 text-sm leading-relaxed text-muted">The same projects as pages: write-ups, screenshots and links.</span>
-            </button>
+            </Link>
           </div>
           <ul className="mt-8 flex flex-wrap gap-x-6 text-sm font-medium">
             <li>

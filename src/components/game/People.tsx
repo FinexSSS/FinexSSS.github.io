@@ -29,8 +29,11 @@ const withMeshopt = (loader: GLTFLoader) => {
   loader.setMeshoptDecoder(MeshoptDecoder);
 };
 
-/** How many different people this device loads: all six, or three on weak devices. */
-const cast = (): readonly Who[] => (settingsFor(initialTier()).lightModels ? PEOPLE.slice(0, 3) : PEOPLE);
+const LIGHT_CAST: readonly Who[] = PEOPLE.slice(0, 3);
+
+/** How many different people this device loads: all six, or three on weak devices. The lists are
+ * fixed, so loading and building them happens once. */
+const cast = (): readonly Who[] => (settingsFor(initialTier()).lightModels ? LIGHT_CAST : PEOPLE);
 
 /** Bodies of people the rickshaw bumps into, refreshed every frame. */
 export const PEOPLE_BODIES: { x: number; z: number; r: number }[] = [];
