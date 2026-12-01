@@ -464,6 +464,7 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
       unstick.current = { slow: 0, reverse: 0, side: 1, stopping };
       if (stopping) throttle = -Math.sign(rider.speed);
     }
+    const braking = unstick.current.stopping && !rider.route.length;
     if (rider.route.length && ui.started) {
       const next = rider.route[0];
       const dx = next.x - rider.x;
@@ -521,6 +522,8 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
     else if (throttle < 0) accel = v > 0.2 ? 9 * throttle : throttle * 3 * (1 - Math.min(1, -v / 3) ** 2);
     const drag = Math.min(Math.abs(v) / dt, throttle === 0 ? 0.6 + Math.abs(v) * 0.22 : 0.25 + Math.abs(v) * 0.07);
     rider.speed = THREE.MathUtils.clamp(v + (accel - Math.sign(v) * drag) * dt, -3, max);
+    // Braking to a stop never rolls it backwards.
+    if (braking && rider.speed * v < 0) rider.speed = 0;
     if (Math.abs(rider.speed) < 0.03 && throttle === 0) rider.speed = 0;
     rider.pitch += (THREE.MathUtils.clamp(accel / 9, -1, 1) - rider.pitch) * Math.min(1, dt * 4);
     // It turns like a tricycle: about its back axle, the front wheel turning less at speed.
@@ -563,8 +566,11 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
           d.thudAt = now;
         }
       } else {
-        // A scrape slows it, more the more head-on, and it slides along.
+        // A scrape slows it, more the more head-on, and it slides along; pinned against
+        // something, its speed is only what it really moves (so the autopilot sees it is stuck).
         rider.speed *= Math.exp(-dt * (0.6 + 6 * Math.max(0, head)));
+        const moved = Math.hypot(nx - rider.x, nz - rider.z) / dt;
+        rider.speed = Math.sign(rider.speed) * Math.min(Math.abs(rider.speed), moved);
       }
     }
     rider.bump = Math.max(0, rider.bump - dt * 2.5);

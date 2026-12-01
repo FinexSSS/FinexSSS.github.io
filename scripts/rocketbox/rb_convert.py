@@ -55,6 +55,8 @@ try:
             break
         time.sleep(0.2)
     os.makedirs(OUT, exist_ok=True)
+    if len(sys.argv) < 2 or sys.argv[1] not in ("inspect", "all", "anims"):
+        sys.exit(__doc__)
     if sys.argv[1] == "inspect":
         a = sys.argv[2]
         print(json.dumps(js(f"inspectAvatar({json.dumps(a)}, {json.dumps(a + '.fbx')})"), indent=1)[:6000])

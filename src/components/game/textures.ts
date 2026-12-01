@@ -175,16 +175,6 @@ export function facadeGlowTexture(seed: number, cols = 6, rows = 4, lit = 0.55) 
   return finish(c);
 }
 
-export function stripesTexture(colours: string[], n = 8) {
-  const { c, ctx } = canvas(256, 64);
-  for (let i = 0; i < n; i++) {
-    ctx.fillStyle = colours[i % colours.length];
-    ctx.fillRect((i * 256) / n, 0, 256 / n + 1, 64);
-  }
-  return finish(c);
-}
-
-/** Rickshaw art: a bright painted panel with flowers and a border, like the back of a Dhaka rickshaw. */
 export function rickshawArtTexture() {
   const w = 512;
   const h = 256;
@@ -358,10 +348,10 @@ export function boardTexture(headline: string, line: string, bg: string, ink: st
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   let size = 70;
-  ctx.font = `700 ${size}px ${families.bangla}`;
+  ctx.font = `600 ${size}px ${families.bangla}`;
   while (ctx.measureText(headline).width > w - 110 && size > 28) {
     size -= 4;
-    ctx.font = `700 ${size}px ${families.bangla}`;
+    ctx.font = `600 ${size}px ${families.bangla}`;
   }
   ctx.fillText(headline, w / 2, h * 0.42);
   ctx.font = `600 28px ${families.bangla}`;
