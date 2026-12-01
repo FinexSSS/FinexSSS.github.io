@@ -20,6 +20,7 @@ const unit = {
   box: new THREE.BoxGeometry(1, 1, 1),
   cylinder: new THREE.CylinderGeometry(1, 1, 1, 12),
   plane: new THREE.PlaneGeometry(1, 1),
+  sphere: new THREE.SphereGeometry(1, 8, 6),
 };
 const plain = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.75 });
 const lit = new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false });
@@ -477,6 +478,175 @@ export function UniversityGate({ place }: { place: Place }) {
         ))}
       </group>
       <LightPool x={0} z={1.6} size={7} colour="#ffd9a0" opacity={0.3} />
+    </group>
+  );
+}
+
+/** Alpana: the white rice-paste patterns painted on the ground for a festival, with red dots. */
+function alpanaTexture() {
+  const s = 512;
+  const c = document.createElement("canvas");
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.translate(s / 2, s / 2);
+    ctx.strokeStyle = "#fbf6ea";
+    ctx.fillStyle = "#fbf6ea";
+    ctx.lineWidth = 7;
+    for (const r of [70, 150, 235]) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Lotus petals between the rings, and smaller ones outside.
+    for (const [r, n, len] of [
+      [72, 8, 70],
+      [152, 16, 70],
+    ] as const) {
+      for (let i = 0; i < n; i++) {
+        ctx.save();
+        ctx.rotate((i / n) * Math.PI * 2);
+        ctx.beginPath();
+        ctx.moveTo(0, r);
+        ctx.quadraticCurveTo(len * 0.45, r + len * 0.5, 0, r + len);
+        ctx.quadraticCurveTo(-len * 0.45, r + len * 0.5, 0, r);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.fillStyle = "#d32f2f";
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 205, Math.sin(a) * 205, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/**
+ * Shared Traditions: a cultural evening on the stage. Marigold garlands along its edge, an alpana
+ * painted on the ground in front, a banner, a microphone for the singer, and chairs for the
+ * audience (the singer and audience are in People.tsx).
+ */
+export function Festival({ place }: { place: Place }) {
+  const { alpana, chairs, mic } = SHOP.festival;
+  const art = useMemo(() => alpanaTexture(), []);
+  const banner = useMemo(() => boardTexture("সাংস্কৃতিক সন্ধ্যা", "গান · কবিতা · নাচ", "#fff1d6", "#b3261e", "#e0a800"), []);
+  const marigolds = useMemo(() => {
+    const marigolds: Item[] = [];
+    // Garlands hang in loops along the stage's front edge.
+    for (let i = 0; i < 60; i++) {
+      const u = i / 59;
+      const x = -4.9 + u * 9.8;
+      const sag = Math.abs(Math.sin(u * Math.PI * 5)) * 0.28;
+      marigolds.push({ p: [x, 0.78 - sag, 3.04], s: [0.07, 0.07, 0.07], c: i % 3 === 0 ? "#ffcc33" : "#ff8c1a" });
+    }
+    return marigolds;
+  }, []);
+  return (
+    <group position={[0, 0, place.d / 2]}>
+      <Many geometry={unit.sphere} material={plain} items={marigolds} />
+      {/* The banner on the wall behind the stage. */}
+      <mesh position={[0, 2.6, 0.06]}>
+        <planeGeometry args={[4.4, 1.375]} />
+        <meshStandardMaterial map={banner} roughness={0.8} emissiveMap={banner} emissive="#ffffff" emissiveIntensity={0.3} />
+      </mesh>
+      {/* The microphone on its stand. */}
+      <group position={[mic.x, 0.8, mic.z]}>
+        <mesh position={[0, 0.7, 0]} scale={[0.012, 1.4, 0.012]} geometry={unit.cylinder}>
+          <meshStandardMaterial color="#222" metalness={0.6} />
+        </mesh>
+        <mesh position={[0, 1.42, 0.04]} scale={[0.03, 0.03, 0.03]} geometry={unit.sphere}>
+          <meshStandardMaterial color="#555" metalness={0.5} />
+        </mesh>
+      </group>
+      <mesh position={[alpana.x, 0.035, alpana.z]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[3.2, 3.2]} />
+        <meshStandardMaterial map={art} transparent roughness={0.9} emissiveMap={art} emissive="#ffffff" emissiveIntensity={0.25} depthWrite={false} />
+      </mesh>
+      <Suspense fallback={null}>
+        {chairs.map((c, i) => (
+          <Placed key={i} name="chair" position={[c.x, 0, c.z]} turn={c.turn} shadow={[0.7, 0.7]} />
+        ))}
+      </Suspense>
+    </group>
+  );
+}
+
+/** CSE420: the coaching centre's banner on the wall and a bench for the evening batch. */
+export function Coaching({ place }: { place: Place }) {
+  const { banner, bench } = SHOP.coaching;
+  const board = useMemo(() => boardTexture("কম্পাইলার ল্যাব", "কোচিং · সন্ধ্যা ৭টা", "#f2fbf3", "#24452f", "#3d7fff"), []);
+  return (
+    <group position={[0, 0, place.d / 2]}>
+      <mesh position={[banner.x, banner.y, 0.06]}>
+        <planeGeometry args={[3.2, 1.0]} />
+        <meshStandardMaterial map={board} roughness={0.8} emissiveMap={board} emissive="#ffffff" emissiveIntensity={0.3} />
+      </mesh>
+      <group position={[bench.x, 0, bench.z]} rotation={[0, bench.turn, 0]}>
+        <mesh position={[0, 0.43, 0]} scale={[bench.w, 0.05, 0.36]} geometry={unit.box}>
+          <meshStandardMaterial color="#7a5533" roughness={0.9} />
+        </mesh>
+        {[-1, 1].map((sx) => (
+          <mesh key={sx} position={[sx * (bench.w / 2 - 0.12), 0.2, 0]} scale={[0.06, 0.41, 0.3]} geometry={unit.box}>
+            <meshStandardMaterial color="#5e4026" roughness={0.9} />
+          </mesh>
+        ))}
+      </group>
+    </group>
+  );
+}
+
+/** Yggdrasil as a bottola: a round brick platform about the trunk where people sit and talk. */
+export function Bottola() {
+  const { r, h } = SHOP.bottola;
+  const roots = useMemo(() => {
+    const rand = seeded(91);
+    return Array.from({ length: 22 }, (_, i): Item => {
+      const a = (i / 22) * Math.PI * 2 + rand() * 0.2;
+      const rr = 2.6 + rand() * 1.6;
+      const len = 1.5 + rand() * 2.2;
+      return { p: [Math.cos(a) * rr, 5.4 - len / 2, Math.sin(a) * rr], s: [0.025, len, 0.025], c: "#2b2018" };
+    });
+  }, []);
+  return (
+    <group>
+      <mesh position={[0, h / 2, 0]} scale={[r, h, r]} geometry={unit.cylinder}>
+        <meshStandardMaterial color="#8d4f33" roughness={1} />
+      </mesh>
+      <mesh position={[0, h + 0.02, 0]} scale={[r + 0.06, 0.05, r + 0.06]} geometry={unit.cylinder}>
+        <meshStandardMaterial color="#b98a6a" roughness={0.95} />
+      </mesh>
+      {/* Hanging roots, as a banyan grows. */}
+      <Many geometry={unit.cylinder} material={plain} items={roots} />
+    </group>
+  );
+}
+
+/** Nishipoddo's ghat: brick steps down into the water between two low walls to sit on. */
+export function Ghat() {
+  const { x, z, w } = SHOP.ghat;
+  const steps = [0.42, 0.3, 0.18, 0.06];
+  return (
+    <group position={[x, 0, z]}>
+      {steps.map((h, i) => (
+        <mesh key={i} position={[0, h / 2 - 0.02, -i * 0.55]} scale={[w, h + 0.04, 0.56]} geometry={unit.box}>
+          <meshStandardMaterial color={i % 2 ? "#a8796a" : "#b88a76"} roughness={1} />
+        </mesh>
+      ))}
+      {[-1, 1].map((sx) => (
+        <mesh key={sx} position={[(sx * (w + 0.5)) / 2, 0.25, -0.85]} scale={[0.5, 0.5, 2.6]} geometry={unit.box}>
+          <meshStandardMaterial color="#9c6e5e" roughness={1} />
+        </mesh>
+      ))}
     </group>
   );
 }

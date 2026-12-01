@@ -6,7 +6,7 @@ import * as THREE from "three";
 
 import { Fire, type Item, LightPool, Many, Steam } from "./Bits";
 import { Placed } from "./Models";
-import { BookStall, CopyShop, OfficeFront, PaintYard, PhoneCounter, RentDesk, UniversityGate } from "./Shops";
+import { BookStall, Bottola, Coaching, CopyShop, Festival, Ghat, OfficeFront, PaintYard, PhoneCounter, RentDesk, UniversityGate } from "./Shops";
 import { type SurfaceName, useSurface } from "./Surfaces";
 
 import {
@@ -532,6 +532,8 @@ function Office({ place }: { place: Place }) {
 function School({ place }: { place: Place }) {
   const tex = useMemo(() => chalkboardTexture(["lexer  -> tokens", "parser -> tree", "LALR(1), step by step"]), []);
   return (
+    <>
+    <Coaching place={place} />
     <group position={[5, 0, place.d / 2 + 2.4]} rotation={[0, -0.2, 0]}>
       <Suspense fallback={null}>
         {/* Two chairs facing the board: tonight's lab. */}
@@ -549,6 +551,7 @@ function School({ place }: { place: Place }) {
         </mesh>
       ))}
     </group>
+    </>
   );
 }
 
@@ -556,6 +559,7 @@ function School({ place }: { place: Place }) {
 function Stage({ place }: { place: Place }) {
   const colours = ["#e63946", "#ffd23f", "#3ddc97", "#3d7fff", "#ff6fb1"];
   return (
+    <>
     <group position={[0, 0, place.d / 2 + 1]}>
       <mesh position={[0, 0.4, 0]}>
         <boxGeometry args={[10, 0.8, 4]} />
@@ -569,6 +573,8 @@ function Stage({ place }: { place: Place }) {
       ))}
       <LightPool x={0} z={0} size={10} colour="#ff6fb1" opacity={0.4} />
     </group>
+    <Festival place={place} />
+    </>
   );
 }
 
@@ -609,6 +615,7 @@ function Tree() {
         <pointsMaterial map={glow} size={0.9} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
       </points>
       <LightPool x={0} z={0} size={16} colour="#3fffc0" opacity={0.45} />
+      <Bottola />
     </group>
   );
 }
@@ -692,6 +699,7 @@ function Pond() {
       <LightPool x={0} z={0} size={10} colour="#cda4ec" opacity={0.55} />
       {/* The lavender haze over the whole pond. */}
       <LightPool x={0} z={0} size={POND.rx * 2.3} colour="#b48ee0" opacity={0.28} />
+      <Ghat />
     </group>
   );
 }

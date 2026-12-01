@@ -872,7 +872,7 @@ export function routeTo(slug: string) {
     ring.reduce((best, p, i) => (Math.hypot(p.x - x, p.z - z) < Math.hypot(ring[best].x - x, ring[best].z - z) ? i : best), 0);
   // Shops: stop on the road at the kerb, not on the pavement among their chairs and customers.
   let goal = { x: place.x + Math.sin(place.facing) * (place.d / 2 + 6.6), z: place.z + Math.cos(place.facing) * (place.d / 2 + 6.6) };
-  if (place.kind === "tree") goal = { x: place.anchor.x, z: place.anchor.z };
+  if (place.kind === "tree") goal = { x: place.x - 5, z: place.z };
   if (place.kind === "pond") {
     const edges = [
       { x: 0, z: POND.rz + 4 },

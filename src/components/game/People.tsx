@@ -227,20 +227,24 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     person.play("walk", 0, rand());
     walkers.push({ person, loop, d, dir, speed, aside: 0 });
   };
-  /** Someone standing or sitting at a place, at a spot measured from its wall. */
-  const at = (kind: PlaceKind, spot: Spot, w: Who, clip: Clip) => {
+  /** Someone standing or sitting at a place, at a spot measured from its wall (raised `y`, onto a stage). */
+  const at = (kind: PlaceKind, spot: Spot, w: Who, clip: Clip, y = 0) => {
     const place = PLACES.find((q) => q.kind === kind);
     if (!place) return null;
     const person = make(w);
     const c = Math.cos(place.facing);
     const sn = Math.sin(place.facing);
     const lz = place.d / 2 + spot.z;
-    person.root.position.set(place.x + spot.x * c + lz * sn, 0, place.z - spot.x * sn + lz * c);
+    person.root.position.set(place.x + spot.x * c + lz * sn, y, place.z - spot.x * sn + lz * c);
     person.root.rotation.y = place.facing + spot.turn;
     person.play(clip, 0, rand());
     still.push(person);
     return person;
   };
+  /** Sitting on the bottola's edge round Yggdrasil, `a` round from east, facing out. */
+  const tree = PLACES.find((q) => q.kind === "tree");
+  const onBottola = (a: number, w: Who) =>
+    tree && atWorld(tree.x + Math.cos(a) * (SHOP.bottola.r - 0.15), tree.z + Math.sin(a) * (SHOP.bottola.r - 0.15), Math.atan2(Math.cos(a), Math.sin(a)), w, "sit", SHOP.bottola.h - 0.45);
 
   /** Someone at a spot in the street's own coordinates, turned `heading`, raised `y` (a seat). */
   const atWorld = (x: number, z: number, heading: number, w: Who, clip: Clip, y = 0) => {
@@ -279,6 +283,9 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     // At the copy shop someone copies; at the book stall someone looks through a pile.
     at("depot", { x: SHOP.copy.copier.x, z: SHOP.copy.copier.z + 0.95, turn: Math.PI }, pickOf("m15"), "worktable");
     at("archive", { x: SHOP.books.tables[0].x + 0.4, z: SHOP.books.tables[0].z + 0.95, turn: Math.PI }, pickOf("m17"), "worktable");
+    // A man on the bottola, and the singer on the stage at her microphone.
+    onBottola(Math.PI, pickOf("m04", "m17"));
+    at("stage", { x: SHOP.festival.mic.x - 0.1, z: SHOP.festival.mic.z - 0.5, turn: 0 }, pickOf("m15"), "talk", 0.8);
     // The cha seller with his flask at the university gate.
     at("university", { x: SHOP.gate.flask.x + 0.55, z: SHOP.gate.flask.z - 0.1, turn: -0.4 }, pickOf("m05"), "talk");
     // The pitha seller on her crate by the stoves, the fuchka-wala behind his cart.
@@ -295,6 +302,14 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     at("stall", STALL.chairSitter, pickOf("f06"), "sit");
     // The rent-a-car man at his desk; a student reading the notices at the university gate.
     at("garage", SHOP.rent.chair, pickOf("m15"), "sit");
+    // Another on the bottola; someone on the ghat's wall; the audience; the evening batch.
+    onBottola(Math.PI * 0.72, pickOf("m05"));
+    atWorld(SHOP.ghat.x - (SHOP.ghat.w + 0.5) / 2, SHOP.ghat.z - 0.85, Math.PI, pickOf("f06"), "sit", 0.05);
+    for (const c of SHOP.festival.chairs) at("stage", c, pickOf(c.x < 0 ? "f11" : "m17"), "sit");
+    const { bench } = SHOP.coaching;
+    for (const bx of [-0.45, 0.45]) {
+      at("school", { x: bench.x + bx * Math.cos(bench.turn), z: bench.z - bx * Math.sin(bench.turn), turn: bench.turn }, pickOf(bx < 0 ? "m04" : "f11"), "sit");
+    }
     at("university", { x: SHOP.gate.notice.x + 0.3, z: SHOP.gate.notice.z + 0.75, turn: Math.PI }, pickOf("f11"), "idle");
     at("school", { x: 3.7, z: 4.28, turn: Math.PI - 0.05 }, pickOf("f06"), "sit");
     at("garage", { x: -3.5, z: 3.1, turn: -Math.PI / 2 }, pickOf("m04"), "worktable");

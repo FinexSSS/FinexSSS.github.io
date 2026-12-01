@@ -146,9 +146,14 @@ function propsOf(p: Place): Solid[] {
     }
     case "school":
       // The board, then the two chairs in front of it (in the board's turned frame).
-      return [localBox(p, 5, front + 2.4, 4.6, 0.4, -0.2), localCircle(p, 3.7, front + 4.28, 0.42), localCircle(p, 5.44, front + 4.74, 0.42)];
+      return [
+        localBox(p, 5, front + 2.4, 4.6, 0.4, -0.2),
+        localCircle(p, 3.7, front + 4.28, 0.42),
+        localCircle(p, 5.44, front + 4.74, 0.42),
+        localBox(p, SHOP.coaching.bench.x, front + SHOP.coaching.bench.z, SHOP.coaching.bench.w, 0.4, SHOP.coaching.bench.turn),
+      ];
     case "stage":
-      return [localBox(p, 0, front + 1, 10, 4)];
+      return [localBox(p, 0, front + 1, 10, 4), ...SHOP.festival.chairs.map((c) => localCircle(p, c.x, front + c.z, 0.42))];
     default:
       return [];
   }
@@ -164,10 +169,12 @@ export const SOLIDS: Solid[] = (() => {
         out.push({ x: Math.cos(t) * (POND.rx - 3.5), z: Math.sin(t) * (POND.rz - 3.5), r: 4.6 });
       }
       out.push({ x: 0, z: 0, r: POND.rz - 1 });
+      out.push({ x: SHOP.ghat.x, z: SHOP.ghat.z - 0.85, hw: SHOP.ghat.w / 2 + 0.55, hd: 1.35, rot: 0 });
       continue;
     }
     if (p.kind === "tree") {
-      out.push({ x: p.x, z: p.z, r: 1.2 });
+      // The bottola's brick platform round the trunk.
+      out.push({ x: p.x, z: p.z, r: SHOP.bottola.r + 0.05 });
       continue;
     }
     out.push(localBox(p, 0, 0, p.w + 0.4, p.d + 0.4), ...propsOf(p));
