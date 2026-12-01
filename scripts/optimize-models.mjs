@@ -63,6 +63,10 @@ const MODELS = {
   "person-m17": { path: "rocketbox/glb/Male_Adult_17.glb", height: 1.75, ratio: 1, tex: 512, bumps: false, skinned: true },
   "person-f06": { path: "rocketbox/glb/Female_Adult_06.glb", height: 1.6, ratio: 1, tex: 512, bumps: false, skinned: true },
   "person-f11": { path: "rocketbox/glb/Female_Adult_11.glb", height: 1.62, ratio: 1, tex: 512, bumps: false, skinned: true },
+  // A woman in a black burqa, one in a blue one, and a man in an office shirt.
+  "person-f10": { path: "rocketbox/glb/Female_Adult_10.glb", height: 1.6, ratio: 1, tex: 512, bumps: false, skinned: true },
+  "person-f16": { path: "rocketbox/glb/Female_Adult_16.glb", height: 1.6, ratio: 1, tex: 512, bumps: false, skinned: true },
+  "person-m08": { path: "rocketbox/glb/Male_Adult_08.glb", height: 1.72, ratio: 1, tex: 512, bumps: false, skinned: true },
   // Their animations, shared by everyone of the same build; long idles trimmed to 12 s.
   "anims-m": { path: "rocketbox/glb/anims-m.glb", animOnly: true, trim: 12 },
   "anims-f": { path: "rocketbox/glb/anims-f.glb", animOnly: true, trim: 12 },

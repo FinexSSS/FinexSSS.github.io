@@ -21,7 +21,7 @@ import { getUi, rider, setUi, type Trip } from "./state";
 import { glowTexture, glyphTexture, seeded } from "./textures";
 import { type PlaceKind, PLACES, POND, RING, SHOP, STALL, VENDORS } from "./world";
 
-export const PEOPLE = ["m15", "f06", "m17", "m04", "f11", "m05"] as const;
+export const PEOPLE = ["m15", "f06", "m17", "m04", "f11", "m05", "f10", "f16", "m08"] as const;
 type Who = (typeof PEOPLE)[number];
 type Clip = "walk" | "idle" | "wave" | "sit" | "phone" | "drink" | "talk" | "work" | "worktable";
 
@@ -30,10 +30,12 @@ const withMeshopt = (loader: GLTFLoader) => {
 };
 
 const LIGHT_CAST: readonly Who[] = PEOPLE.slice(0, 3);
+const MID_CAST: readonly Who[] = PEOPLE.slice(0, 6);
 
-/** How many different people this device loads: all six, or three on weak devices. The lists are
- * fixed, so loading and building them happens once. */
-const cast = (): readonly Who[] => (settingsFor(initialTier()).lightModels ? LIGHT_CAST : PEOPLE);
+/** How many different people this device loads: all nine on strong devices (with the two women
+ * in burqas and the man in an office shirt), six on most, three on weak ones. The lists are fixed,
+ * so loading and building them happens once. */
+const cast = (): readonly Who[] => (initialTier() === "high" ? PEOPLE : settingsFor(initialTier()).lightModels ? LIGHT_CAST : MID_CAST);
 
 /** Bodies of people the rickshaw bumps into, refreshed every frame. */
 export const PEOPLE_BODIES: { x: number; z: number; r: number }[] = [];
@@ -117,6 +119,163 @@ function sameBinding(a: THREE.Skeleton, b: THREE.Skeleton) {
   return true;
 }
 
+/**
+ * How someone looks: skin browned to a Bangladeshi tone, clothes recoloured (or left as they are),
+ * and maybe a tupi, a gamcha over the shoulder, or an orna.
+ */
+type Look = { skin: THREE.Color; cloth: THREE.Color | null; tupi: boolean; gamcha: string | null; orna: string | null };
+
+/** How much each body's skin is darkened (the Rocketbox faces are mostly pale). */
+const SKIN: Record<string, [number, number, number]> = {
+  m04: [1, 1, 1],
+  m05: [0.6, 0.48, 0.4],
+  m15: [0.86, 0.76, 0.67],
+  m17: [0.8, 0.68, 0.58],
+  f06: [0.72, 0.6, 0.5],
+  f11: [0.74, 0.62, 0.52],
+  f10: [0.74, 0.62, 0.52],
+  f16: [0.74, 0.62, 0.52],
+  m08: [0.62, 0.5, 0.42],
+};
+
+/** Colours Dhaka wears: panjabi and shirts for men, salwar kameez for women. */
+const MEN = ["#f2efe6", "#e8dcc0", "#a9c4e8", "#9aa0a6", "#7a2430", "#6b6b3a", "#2c3e66", "#f2efe6"];
+const WOMEN = ["#e05a8a", "#8a1e3c", "#2aa198", "#e8b923", "#3f8f4a", "#7b4fa0", "#e07a2e", "#c2185b"];
+const GAMCHA = ["#c62828", "#2e7d32", "#1565c0"];
+
+/** A look for the `n`th person of body `who`: varied, but the same every visit. */
+function lookFor(who: Who, n: number): Look {
+  const rand = seeded(who.charCodeAt(1) * 31 + who.charCodeAt(2) * 7 + n * 101);
+  const male = who[0] === "m";
+  const [r, g, b] = SKIN[who] ?? [0.85, 0.74, 0.64];
+  // The first of each keeps the clothes it came in; the rest get local colours.
+  const palette = male ? MEN : WOMEN;
+  // A burqa stays the colour it is.
+  const burqa = who === "f10" || who === "f16";
+  const cloth = burqa || (n === 0 && rand() < 0.6) ? null : new THREE.Color(palette[Math.floor(rand() * palette.length)]);
+  return {
+    skin: new THREE.Color(r, g, b),
+    cloth,
+    tupi: male && who !== "m15" && rand() < 0.3,
+    gamcha: male && rand() < 0.35 ? GAMCHA[Math.floor(rand() * GAMCHA.length)] : null,
+    // Women not in hijab often wear an orna over the kameez.
+    orna: !male && who !== "f06" && cloth ? `#${cloth.clone().offsetHSL(0.06, 0, 0.12).getHexString()}` : null,
+  };
+}
+
+/**
+ * The body and head materials, changed in the shader: pixels that look like skin (warm, a little
+ * saturated, not dark) are browned; the rest, the clothes, take the new colour with their own
+ * shading. One shader for everyone; the colours are per person.
+ */
+function dressed(m: THREE.Material, look: Look) {
+  const c = (m as THREE.MeshStandardMaterial).clone();
+  const uniforms = {
+    uSkin: { value: look.skin },
+    uCloth: { value: look.cloth ?? new THREE.Color(1, 1, 1) },
+    uClothMix: { value: look.cloth && /body/i.test(m.name) ? 0.82 : 0 },
+  };
+  c.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 uSkin;\nuniform vec3 uCloth;\nuniform float uClothMix;")
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        {
+          vec3 cc = diffuseColor.rgb;
+          float mx = max(cc.r, max(cc.g, cc.b));
+          float mn = min(cc.r, min(cc.g, cc.b));
+          float sat = (mx - mn) / max(mx, 1e-3);
+          float skin = step(cc.b, cc.g) * step(cc.g, cc.r) * smoothstep(0.1, 0.22, sat) * (1.0 - smoothstep(0.62, 0.8, sat)) * smoothstep(0.04, 0.12, mx);
+          float lum = dot(cc, vec3(0.299, 0.587, 0.114));
+          vec3 cloth = mix(cc, lum * uCloth * 1.9, uClothMix);
+          diffuseColor.rgb = mix(cloth, cc * uSkin, skin);
+        }`,
+      );
+  };
+  c.customProgramCacheKey = () => "dhaka-person";
+  return c;
+}
+
+/** A checked cloth texture for gamchas. */
+const checks = new Map<string, THREE.Texture>();
+function checkTexture(colour: string) {
+  let t = checks.get(colour);
+  if (t) return t;
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = colour;
+    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    for (let i = 0; i < 64; i += 16) {
+      ctx.fillRect(i, 0, 5, 64);
+      ctx.fillRect(0, i, 64, 5);
+    }
+  }
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1, 4);
+  checks.set(colour, t);
+  return t;
+}
+
+const ACCESSORY = {
+  cap: new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+  strip: new THREE.BoxGeometry(1, 1, 1),
+  white: new THREE.MeshStandardMaterial({ color: "#f4f2ea", roughness: 0.9 }),
+};
+
+/**
+ * Put a tupi on the head, a gamcha over the left shoulder, an orna round the neck: placed in the
+ * body's rest pose in the street's own space, then fixed to the bone they move with.
+ */
+function accessorise(body: THREE.Object3D, look: Look) {
+  if (!look.tupi && !look.gamcha && !look.orna) return;
+  body.updateWorldMatrix(true, true);
+  const bone = (name: string) => body.getObjectByName(name);
+  const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
+  const head = bone("Bip01_Head");
+  const neck = bone("Bip01_Neck");
+  const lArm = bone("Bip01_L_UpperArm");
+  const rArm = bone("Bip01_R_UpperArm");
+  const spine = bone("Bip01_Spine2");
+  const add = (parent: THREE.Object3D | undefined, mesh: THREE.Mesh, pos: THREE.Vector3, scale: THREE.Vector3) => {
+    if (!parent) return;
+    mesh.position.copy(pos);
+    mesh.scale.copy(scale);
+    body.add(mesh);
+    mesh.updateWorldMatrix(true, false);
+    parent.attach(mesh);
+  };
+  if (look.tupi && head && neck) {
+    // On top of the head: the head bone is at its base; the crown is about 0.17 m above the neck.
+    const top = at(neck).add(new THREE.Vector3(0, 0.205, 0.005));
+    add(head, new THREE.Mesh(ACCESSORY.cap, ACCESSORY.white), top, new THREE.Vector3(0.095, 0.055, 0.105));
+  }
+  if (look.gamcha && neck && lArm) {
+    // Over the left shoulder, hanging down the front and the back.
+    const shoulder = at(neck).lerp(at(lArm), 0.55).add(new THREE.Vector3(0, 0.03, 0));
+    const mat = new THREE.MeshStandardMaterial({ map: checkTexture(look.gamcha), roughness: 0.95 });
+    add(bone("Bip01_L_Clavicle") ?? neck, new THREE.Mesh(ACCESSORY.strip, mat), shoulder.clone().add(new THREE.Vector3(0, -0.2, 0.11)), new THREE.Vector3(0.13, 0.42, 0.015));
+    add(bone("Bip01_L_Clavicle") ?? neck, new THREE.Mesh(ACCESSORY.strip, mat), shoulder.clone().add(new THREE.Vector3(0, -0.22, -0.1)), new THREE.Vector3(0.13, 0.46, 0.015));
+  }
+  if (look.orna && spine && lArm && rArm) {
+    // Over both shoulders, falling down the back, and across the front of the chest.
+    const mat = new THREE.MeshStandardMaterial({ color: look.orna, roughness: 0.9, side: THREE.DoubleSide });
+    for (const arm of [lArm, rArm]) {
+      const s = at(neck ?? spine).lerp(at(arm), 0.6);
+      add(spine, new THREE.Mesh(ACCESSORY.strip, mat), s.clone().add(new THREE.Vector3(0, -0.28, -0.1)), new THREE.Vector3(0.16, 0.58, 0.012));
+    }
+    const chest = at(spine).add(new THREE.Vector3(0, 0.08, 0.12));
+    add(spine, new THREE.Mesh(ACCESSORY.strip, mat), chest, new THREE.Vector3(0.36, 0.16, 0.012));
+  }
+}
+
 /** Beyond this, people are not drawn: at night, down the street, they are a few pixels tall (and
  * fewer still on a phone's small screen). */
 const viewDistance = () => (isPhone() ? 45 : 62);
@@ -157,20 +316,16 @@ class Person {
     this.dirty = visible && (animated || moving);
     this.root.matrixWorldAutoUpdate = this.dirty;
   }
-  constructor(assets: Assets, public who: Who, tint?: THREE.ColorRepresentation) {
+  constructor(assets: Assets, public who: Who, look: Look = lookFor(who, 0)) {
     const body = cloneSkinned(assets.bodies[who].scene);
-    // A second appearance of the same person wears differently dyed clothes: one copy of the body
-    // material, shared by every mesh that uses it (the head keeps its own colours). A mesh keeps a
-    // single material as a single material: wrapped in a list, three.js would not draw it.
-    const dyed = new Map<THREE.Material, THREE.Material>();
+    // Each person's own copy of the body and head materials, with their skin and clothes (one copy
+    // per material, shared by the meshes using it). A mesh keeps a single material as a single
+    // material: wrapped in a list, three.js would not draw it.
+    const own = new Map<THREE.Material, THREE.Material>();
     const dye = (m: THREE.Material) => {
-      if (!tint || !/body/i.test(m.name)) return m;
-      let c = dyed.get(m);
-      if (!c) {
-        const copy = (m as THREE.MeshStandardMaterial).clone();
-        copy.color.set(tint);
-        dyed.set(m, (c = copy));
-      }
+      if (!/body|head/i.test(m.name)) return m;
+      let c = own.get(m);
+      if (!c) own.set(m, (c = dressed(m, look)));
       return c;
     };
     body.traverse((o) => {
@@ -192,6 +347,7 @@ class Person {
         if (this.dirty) update();
       };
     }
+    accessorise(body, look);
     this.root.add(body);
     this.mixer = new THREE.AnimationMixer(body);
     for (const clip of assets.clips[who[0] as "m" | "f"]) this.actions.set(clip.name as Clip, this.mixer.clipAction(clip));
@@ -261,13 +417,12 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
   const walkers: Walker[] = [];
   const still: Person[] = [];
   const cups: Cup[] = [];
-  // Whoever appears again gets differently dyed clothes.
+  // Everyone gets their own look, so the same body seen twice is dressed differently.
   const seen = new Map<Who, number>();
-  const TINTS = ["#b7c9ff", "#ffd2b0", "#c8f0c0"];
   const make = (w: Who) => {
     const n = seen.get(w) ?? 0;
     seen.set(w, n + 1);
-    return new Person(assets, w, n > 0 ? TINTS[(n - 1) % TINTS.length] : undefined);
+    return new Person(assets, w, lookFor(w, n));
   };
   STREET.length = 0;
   const register = (person: Person, role: Role) => {
@@ -318,9 +473,9 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
   add(POND_LOOP, pick(1), 0, 1, 1.1);
   add(FOOTPATH, pick(2), FOOTPATH.total * 0.18, -1, WALK_SPEED);
   if (full) {
-    add(POND_LOOP, pick(4), POND_LOOP.total * 0.5, -1, 1.2);
-    add(FOOTPATH, pick(3), FOOTPATH.total * 0.55, 1, WALK_SPEED * 0.95);
-    add(FOOTPATH, pick(5), FOOTPATH.total * 0.8, -1, WALK_SPEED * 1.05);
+    add(POND_LOOP, pickOf("f16", "f11"), POND_LOOP.total * 0.5, -1, 1.2);
+    add(FOOTPATH, pickOf("m08", "m04"), FOOTPATH.total * 0.55, 1, WALK_SPEED * 0.95);
+    add(FOOTPATH, pickOf("f10", "m05"), FOOTPATH.total * 0.8, -1, WALK_SPEED * 1.05);
   }
 
   // The khichuri stall is never empty: the cook at his pot, the cha-wala chatting behind the counter.
@@ -353,13 +508,13 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
   if (full) {
     at("painter", { x: 4.55, z: 2.95, turn: 2.23 }, pickOf("m17"), "work");
     at("depot", { x: SHOP.copy.counter.x, z: 0.3, turn: 0 }, pickOf("m05"), "talk");
-    at("depot", { x: SHOP.copy.counter.x + 0.6, z: SHOP.copy.counter.z + 0.85, turn: Math.PI }, pickOf("f06"), "idle");
+    at("depot", { x: SHOP.copy.counter.x + 0.6, z: SHOP.copy.counter.z + 0.85, turn: Math.PI }, pickOf("f10", "f06"), "idle");
     at("archive", { x: SHOP.books.chair.x, z: SHOP.books.chair.z, turn: SHOP.books.chair.turn }, pickOf("m04"), "sit", 0, "worker");
     at("repair", { x: -6, z: 1.6, turn: 0.5 }, pickOf("f11"), "sit");
     at("school", { x: 7.45, z: 3.4, turn: -1.34 }, pickOf("m05"), "talk");
     at("stall", STALL.chairSitter, pickOf("f06"), "sit");
     // The rent-a-car man at his desk; a student reading the notices at the university gate.
-    at("garage", SHOP.rent.chair, pickOf("m15"), "sit", 0, "worker");
+    at("garage", SHOP.rent.chair, pickOf("m08", "m15"), "sit", 0, "worker");
     // Another on the bottola; someone on the ghat's wall; the audience; the evening batch.
     onBottola(Math.PI * 0.72, pickOf("m05"));
     atWorld(SHOP.ghat.x - (SHOP.ghat.w + 0.5) / 2, SHOP.ghat.z - 0.85, Math.PI, pickOf("f06"), "sit", 0.05);
@@ -529,7 +684,7 @@ export function PassengerPerson() {
   useLayoutEffect(() => {
     const g = group.current;
     if (!g) return;
-    const people = cast().map((w) => new Person(assets, w));
+    const people = cast().map((w, i) => new Person(assets, w, lookFor(w, 7 + i)));
     for (const person of people) {
       person.root.visible = false;
       person.root.matrixWorldAutoUpdate = false;

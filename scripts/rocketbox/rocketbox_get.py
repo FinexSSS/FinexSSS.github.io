@@ -10,7 +10,7 @@ RAW = "https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/master/"
 UA = {"User-Agent": "portfolio-asset-fetch"}
 
 tree = json.load(open(f"{S}/rocketbox_tree.json"))["tree"]
-PICK = ["Male_Adult_04", "Male_Adult_05", "Male_Adult_15", "Male_Adult_17", "Female_Adult_06", "Female_Adult_11"]
+PICK = ["Male_Adult_04", "Male_Adult_05", "Male_Adult_08", "Male_Adult_15", "Male_Adult_17", "Female_Adult_06", "Female_Adult_10", "Female_Adult_11", "Female_Adult_16"]
 ANIMS = {
     "m_walk": "all_animations_max_motextr_xy/m_walk_neutral.max.fbx",
     "m_idle": "all_animations_max_motextr_static/m_idle_neutral_01.max.fbx",
