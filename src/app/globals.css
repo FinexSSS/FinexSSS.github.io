@@ -136,3 +136,19 @@ button:focus-visible {
     transform: translateX(320%);
   }
 }
+
+/* The card that appears when the rickshaw arrives at a place. */
+@keyframes peek-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+.peek-in {
+  animation: peek-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .peek-in {
+    animation: none;
+  }
+}

@@ -5,7 +5,7 @@
  */
 
 import { seeded } from "./textures";
-import { type Place, PLACES, POND, RING, ringPath, STALL_SEATS } from "./world";
+import { type Place, PLACES, POND, RING, ringPath, STALL } from "./world";
 
 export type Solid = { x: number; z: number; r: number } | { x: number; z: number; hw: number; hd: number; rot: number };
 
@@ -83,16 +83,23 @@ function localCircle(p: Place, lx: number, lz: number, r: number): Solid {
 function propsOf(p: Place): Solid[] {
   const front = p.d / 2;
   switch (p.kind) {
-    case "stall":
+    case "stall": {
+      const { chula, counter, bench, table, chairs, poles, lpg, pulsar } = STALL;
       return [
-        localBox(p, 0, front + 1.4, p.w * 0.7, 1.6),
-        localCircle(p, -2.5, front + 1.4, 1.15),
-        localBox(p, p.w * 0.42, front + 3.4, 0.8, 2.0, -1.25),
-        ...STALL_SEATS.map((c) => localCircle(p, c.x, front + c.z, 0.42)),
-        localCircle(p, -p.w * 0.35 - 0.55, front + 1.2, 0.3),
+        localBox(p, counter.x, front + counter.z, counter.w + 0.1, counter.d + 0.1),
+        localCircle(p, chula.x, front + chula.z, chula.r + 0.05),
+        localBox(p, bench.x, front + bench.z, bench.w, 0.4),
+        localCircle(p, table.x, front + table.z, 0.45),
+        ...chairs.map((c) => localCircle(p, c.x, front + c.z, 0.42)),
+        ...poles.map((pl) => localCircle(p, pl.x, front + pl.z, 0.12)),
+        localCircle(p, lpg.x, front + lpg.z, 0.3),
+        localBox(p, pulsar.x, front + pulsar.z, 0.8, 2.0, pulsar.turn),
       ];
+    }
     case "repair":
-      return [localCircle(p, -6, front + 1.6, 0.42), localCircle(p, -4.9, front + 2.3, 0.35)];
+      return [localCircle(p, -6, front + 1.6, 0.42), localCircle(p, -4.9, front + 2.3, 0.35), localBox(p, -3.2, front + 1.25, 1.25, 0.65)];
+    case "office":
+      return [localCircle(p, 4.3, front + 1.05, 0.42)];
     case "painter":
       return [localCircle(p, 5.5, front + 2.2, 0.9), localCircle(p, 8, front + 2.2, 0.9)];
     case "depot":

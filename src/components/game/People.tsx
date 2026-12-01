@@ -2,8 +2,8 @@
 
 /**
  * People on the street, from Microsoft Rocketbox (MIT): six different Dhaka faces, sharing one set
- * of animations per build. Strollers round the pond, pedestrians on the footpath who stop for the
- * rickshaw, cha drinkers on the stall's plastic chairs, a man on his phone, and the passengers.
+ * of animations per build: strollers, pedestrians, the people who keep the shops, their customers,
+ * and the passengers.
  */
 
 import { useFrame, useLoader } from "@react-three/fiber";
@@ -15,15 +15,15 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 
 import { ContactShadow } from "./Models";
 import { accentOf } from "./Places";
-import { initialTier, settingsFor } from "./quality";
-import { roadside } from "./solids";
+import { initialTier, settingsFor, type Tier } from "./quality";
+import { pushOut, roadside, SOLIDS } from "./solids";
 import { getUi, rider } from "./state";
 import { glowTexture, glyphTexture, seeded } from "./textures";
-import { PLACES, POND, RING, STALL_SEATS } from "./world";
+import { type PlaceKind, PLACES, POND, RING, STALL } from "./world";
 
 export const PEOPLE = ["m15", "f06", "m17", "m04", "f11", "m05"] as const;
 type Who = (typeof PEOPLE)[number];
-type Clip = "walk" | "idle" | "wave" | "sit" | "phone";
+type Clip = "walk" | "idle" | "wave" | "sit" | "phone" | "drink" | "talk" | "work" | "worktable";
 
 const withMeshopt = (loader: GLTFLoader) => {
   loader.setMeshoptDecoder(MeshoptDecoder);
@@ -54,6 +54,9 @@ function useAssets(): Assets {
   }, [loaded, who]);
 }
 
+/** Beyond this, people are not drawn: at night, down the street, they are a few pixels tall. */
+const VIEW_DISTANCE = 62;
+
 /** One person: their own copy of a body, a mixer, and the clip they are playing. */
 class Person {
   root = new THREE.Group();
@@ -63,30 +66,39 @@ class Person {
   /** Time not yet given to the mixer: people far away are animated every third frame. */
   owed = 0;
   frame = 0;
-  /** Advance the animation; far from the rickshaw, only now and then, with the time saved up. */
+  /** Advance the animation; far from the rickshaw only now and then, with the time saved up, and
+   * not at all (nor drawn) once out of sight down the street. */
   tick(dt: number) {
-    this.owed += dt;
-    const far = Math.hypot(this.root.position.x - rider.x, this.root.position.z - rider.z) > 25;
+    this.owed = Math.min(this.owed + dt, 1);
+    const d = Math.hypot(this.root.position.x - rider.x, this.root.position.z - rider.z);
+    this.root.visible = d < VIEW_DISTANCE;
+    if (!this.root.visible) return;
     this.frame = (this.frame + 1) % 3;
-    if (far && this.frame !== 0) return;
+    if (d > 25 && this.frame !== 0) return;
     this.mixer.update(this.owed);
     this.owed = 0;
   }
   constructor(assets: Assets, public who: Who, tint?: THREE.ColorRepresentation) {
     const body = cloneSkinned(assets.bodies[who].scene);
+    // A second appearance of the same person wears differently dyed clothes: one copy of the body
+    // material, shared by every mesh that uses it (the head keeps its own colours). A mesh keeps a
+    // single material as a single material: wrapped in a list, three.js would not draw it.
+    const dyed = new Map<THREE.Material, THREE.Material>();
+    const dye = (m: THREE.Material) => {
+      if (!tint || !/body/i.test(m.name)) return m;
+      let c = dyed.get(m);
+      if (!c) {
+        const copy = (m as THREE.MeshStandardMaterial).clone();
+        copy.color.set(tint);
+        dyed.set(m, (c = copy));
+      }
+      return c;
+    };
     body.traverse((o) => {
       const mesh = o as THREE.SkinnedMesh;
       if (!mesh.isSkinnedMesh) return;
       mesh.frustumCulled = false;
-      // A second appearance of the same person wears differently dyed clothes (a copy of the body
-      // material; the head keeps its own colours).
-      if (!tint) return;
-      mesh.material = ([] as THREE.Material[]).concat(mesh.material).map((m) => {
-        if (!/body/i.test(m.name)) return m;
-        const c = (m as THREE.MeshStandardMaterial).clone();
-        c.color.set(tint);
-        return c;
-      });
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(dye) : dye(mesh.material);
     });
     this.root.add(body);
     this.mixer = new THREE.AnimationMixer(body);
@@ -132,16 +144,31 @@ const WALK_SPEED = 1.35;
 
 type Walker = { person: Person; loop: ReturnType<typeof loopOf>; d: number; dir: 1 | -1; speed: number; aside: number };
 
-/** Everyone except the passenger. */
-type CrowdState = { walkers: Walker[]; still: Person[] };
+/** A cup of cha that follows a drinker's right hand. */
+type Cup = { person: Person; hand: THREE.Object3D; finger: THREE.Object3D; mesh: THREE.Mesh };
+const CUP = new THREE.CylinderGeometry(0.036, 0.028, 0.078, 10);
+const CUP_MATERIAL = new THREE.MeshStandardMaterial({ color: "#f4efe6", roughness: 0.5 });
 
-/** Who is where: strollers, pedestrians, cha drinkers and a man on his phone. */
-function buildCrowd(assets: Assets, light: boolean): CrowdState {
+type CrowdState = { walkers: Walker[]; still: Person[]; cups: Cup[] };
+type Spot = { x: number; z: number; turn: number };
+
+/**
+ * Who is where. Strollers round the pond and pedestrians on the footpath; at the khichuri stall a
+ * cook, the cha-wala and their customers; along the street people at work: a phone repairman at his
+ * bench, a sign painter at an easel, a worker at the copier, a teacher with a student, a mechanic,
+ * and a guard outside the office. Weaker devices get fewer of them.
+ */
+function buildCrowd(assets: Assets, tier: Tier): CrowdState {
+  const light = settingsFor(tier).lightModels;
+  const full = tier === "high";
   const rand = seeded(31);
   const who = cast();
   const pick = (i: number) => who[i % who.length];
+  /** The first of these people this device has loaded (the light cast has m15, f06 and m17). */
+  const pickOf = (...prefs: Who[]) => prefs.find((w) => who.includes(w)) ?? who[0];
   const walkers: Walker[] = [];
   const still: Person[] = [];
+  const cups: Cup[] = [];
   // Whoever appears again gets differently dyed clothes.
   const seen = new Map<Who, number>();
   const TINTS = ["#b7c9ff", "#ffd2b0", "#c8f0c0"];
@@ -155,6 +182,21 @@ function buildCrowd(assets: Assets, light: boolean): CrowdState {
     person.play("walk", 0, rand());
     walkers.push({ person, loop, d, dir, speed, aside: 0 });
   };
+  /** Someone standing or sitting at a place, at a spot measured from its wall. */
+  const at = (kind: PlaceKind, spot: Spot, w: Who, clip: Clip) => {
+    const place = PLACES.find((q) => q.kind === kind);
+    if (!place) return null;
+    const person = make(w);
+    const c = Math.cos(place.facing);
+    const sn = Math.sin(place.facing);
+    const lz = place.d / 2 + spot.z;
+    person.root.position.set(place.x + spot.x * c + lz * sn, 0, place.z - spot.x * sn + lz * c);
+    person.root.rotation.y = place.facing + spot.turn;
+    person.play(clip, 0, rand());
+    still.push(person);
+    return person;
+  };
+
   add(POND_LOOP, pick(1), 0, 1, 1.1);
   add(FOOTPATH, pick(2), FOOTPATH.total * 0.18, -1, WALK_SPEED);
   if (!light) {
@@ -162,38 +204,38 @@ function buildCrowd(assets: Assets, light: boolean): CrowdState {
     add(FOOTPATH, pick(3), FOOTPATH.total * 0.55, 1, WALK_SPEED * 0.95);
     add(FOOTPATH, pick(5), FOOTPATH.total * 0.8, -1, WALK_SPEED * 1.05);
   }
-  // Cha drinkers on the stall's chairs, facing the counter; a man on his phone by the repair shop.
-  const stall = PLACES.find((q) => q.kind === "stall");
-  const repair = PLACES.find((q) => q.kind === "repair");
-  const seats = light ? [STALL_SEATS[0]] : [STALL_SEATS[0], STALL_SEATS[2]];
-  if (stall) {
-    seats.forEach((seat, i) => {
-      const person = make(pick(i === 0 ? 0 : 3));
-      const c = Math.cos(stall.facing);
-      const sn = Math.sin(stall.facing);
-      const lz = stall.d / 2 + seat.z;
-      person.root.position.set(stall.x + seat.x * c + lz * sn, 0, stall.z - seat.x * sn + lz * c);
-      person.root.rotation.y = stall.facing + seat.turn;
-      person.play("sit", 0, rand());
-      still.push(person);
-    });
+
+  // The khichuri stall is never empty: the cook at his pot, the cha-wala chatting behind the counter.
+  at("stall", STALL.cook, pickOf("m05", "m17"), "work");
+  at("stall", STALL.chawala, pickOf("m15"), "talk");
+  at("stall", STALL.benchSitters[0], pickOf("m04", "m17"), "sit");
+  if (!light) {
+    at("stall", STALL.benchSitters[1], pickOf("f11"), "sit");
+    const drinker = at("stall", STALL.drinker, pickOf("m17"), "drink");
+    const hand = drinker?.root.getObjectByName("Bip01_R_Hand");
+    const finger = drinker?.root.getObjectByName("Bip01_R_Finger2");
+    if (drinker && hand && finger) cups.push({ person: drinker, hand, finger, mesh: new THREE.Mesh(CUP, CUP_MATERIAL) });
+    // Along the street, people at work.
+    at("repair", { x: -8.2, z: 1.4, turn: 0.6 }, pickOf("m05"), "phone");
+    at("repair", { x: -3.2, z: 0.5, turn: 0 }, pickOf("m04"), "worktable");
+    at("painter", { x: 4.55, z: 2.95, turn: 2.23 }, pickOf("m17"), "work");
+    at("depot", { x: 0, z: 0.7, turn: 0 }, pickOf("m15"), "work");
+    at("school", { x: 7.45, z: 3.4, turn: -1.34 }, pickOf("m05"), "talk");
   }
-  if (repair && !light) {
-    const person = make(pick(5));
-    const c = Math.cos(repair.facing);
-    const sn = Math.sin(repair.facing);
-    const lx = -8.2;
-    const lz = repair.d / 2 + 1.4;
-    person.root.position.set(repair.x + lx * c + lz * sn, 0, repair.z - lx * sn + lz * c);
-    person.root.rotation.y = repair.facing + 0.6;
-    person.play("phone", 0, rand());
-    still.push(person);
+  if (full) {
+    at("stall", STALL.chairSitter, pickOf("f06"), "sit");
+    at("school", { x: 3.7, z: 4.28, turn: Math.PI - 0.05 }, pickOf("f06"), "sit");
+    at("garage", { x: -3.5, z: 3.1, turn: -Math.PI / 2 }, pickOf("m04"), "worktable");
+    at("office", { x: 4.3, z: 1.05, turn: -0.3 }, pickOf("m17"), "sit");
   }
-  return { walkers, still };
+  return { walkers, still, cups };
 }
 
+const hand = new THREE.Vector3();
+const finger = new THREE.Vector3();
+
 /** Move everyone on by `dt`. Walkers step aside and slow down when the rickshaw comes close, as
- * people on a footpath do, instead of standing in its way. */
+ * people on a footpath do, and walk round whatever stands on their way (lamp posts, parked cars). */
 function stepCrowd(crowd: CrowdState, dt: number) {
   PEOPLE_BODIES.length = 0;
   for (const w of crowd.walkers) {
@@ -202,47 +244,56 @@ function stepCrowd(crowd: CrowdState, dt: number) {
     const nx = Math.cos(here.heading);
     const nz = -Math.sin(here.heading);
     const out = nx * here.x + nz * here.z > 0 ? 1 : -1;
-    const x = here.x + nx * out * w.aside;
-    const z = here.z + nz * out * w.aside;
-    const close = Math.hypot(rider.x - x, rider.z - z) < 3.6;
+    const free = pushOut(here.x + nx * out * w.aside, here.z + nz * out * w.aside, 0.3, SOLIDS);
+    const close = Math.hypot(rider.x - free.x, rider.z - free.z) < 3.6;
     w.aside += ((close ? 1.3 : 0) - w.aside) * Math.min(1, dt * 3);
     const speed = close ? w.speed * 0.35 : w.speed;
     w.d += w.dir * speed * dt;
     w.person.play("walk");
     const walk = w.person.actions.get("walk");
     if (walk) walk.timeScale = speed / WALK_SPEED;
-    w.person.root.position.set(x, 0, z);
+    w.person.root.position.set(free.x, 0, free.z);
     w.person.root.rotation.y = here.heading + (w.dir < 0 ? Math.PI : 0);
     w.person.tick(dt);
-    PEOPLE_BODIES.push({ x, z, r: 0.35 });
+    PEOPLE_BODIES.push({ x: free.x, z: free.z, r: 0.35 });
   }
   for (const person of crowd.still) {
     person.tick(dt);
     PEOPLE_BODIES.push({ x: person.root.position.x, z: person.root.position.z, r: 0.35 });
+  }
+  for (const cup of crowd.cups) {
+    cup.mesh.visible = cup.person.root.visible;
+    if (!cup.mesh.visible) continue;
+    cup.hand.getWorldPosition(hand);
+    cup.finger.getWorldPosition(finger);
+    cup.mesh.position.lerpVectors(hand, finger, 0.75);
+    cup.mesh.position.y -= 0.035;
   }
 }
 
 /** Everyone except the passenger. */
 export function Crowd() {
   const assets = useAssets();
-  const light = settingsFor(initialTier()).lightModels;
+  const tier = initialTier();
   const group = useRef<THREE.Group>(null);
   const crowd = useRef<CrowdState | null>(null);
 
   useLayoutEffect(() => {
     const g = group.current;
     if (!g) return;
-    const c = buildCrowd(assets, light);
+    const c = buildCrowd(assets, tier);
     for (const w of c.walkers) g.add(w.person.root);
     for (const person of c.still) g.add(person.root);
+    for (const cup of c.cups) g.add(cup.mesh);
     crowd.current = c;
     return () => {
       for (const w of c.walkers) g.remove(w.person.root);
       for (const person of c.still) g.remove(person.root);
+      for (const cup of c.cups) g.remove(cup.mesh);
       crowd.current = null;
       PEOPLE_BODIES.length = 0;
     };
-  }, [assets, light]);
+  }, [assets, tier]);
 
   useFrame((_, rawDt) => {
     if (crowd.current) stepCrowd(crowd.current, Math.min(rawDt, 0.05));

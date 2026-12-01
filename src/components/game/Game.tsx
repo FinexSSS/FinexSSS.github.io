@@ -102,7 +102,10 @@ export default function Game({ onReady, onSite }: { onReady: () => void; onSite:
         input.keys.add(e.code);
       }
       if (e.code === "KeyH") ringBell();
-      if ((e.code === "KeyE" || e.code === "Enter") && ui.near && !ui.open) setUi({ open: ui.near });
+      // E opens the story of the place you are at, and closes it again.
+      if (e.code === "KeyE" && e.repeat) return;
+      if (e.code === "KeyE" && ui.open) setUi({ open: null });
+      else if ((e.code === "KeyE" || e.code === "Enter") && ui.near && !ui.open) setUi({ open: ui.near });
       if (e.code === "Escape" && ui.open) setUi({ open: null });
     };
     const up = (e: KeyboardEvent) => input.keys.delete(e.code);

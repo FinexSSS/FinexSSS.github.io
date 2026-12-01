@@ -195,26 +195,54 @@ function Minimap({ compact }: { compact: boolean }) {
   );
 }
 
-function Prompt() {
+/**
+ * Arriving at a place shows a small card by itself: what the project is, one number, and how to
+ * open the whole story. E or a tap opens it; riding on puts the card away again.
+ */
+function Peek({ touch }: { touch: boolean }) {
   const ui = useUi();
   if (!ui.near || ui.open) return null;
-  const place = PLACES.find((p) => p.slug === ui.near);
   const project = bySlug(ui.near);
-  if (!place || !project) return null;
+  if (!project) return null;
+  const accent = accentOf(project.slug);
+  const m = media[project.slug];
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-28 z-20 flex justify-center px-4 sm:bottom-10">
+    <div className="pointer-events-none absolute inset-x-0 bottom-[10.5rem] z-20 flex justify-center px-3 sm:bottom-8 sm:px-4">
       <button
+        key={project.slug}
         type="button"
-        onClick={() => setUi({ open: place.slug })}
-        className={`${glass} pointer-events-auto flex items-center gap-3 rounded-full px-5 py-3 text-left text-[#f3ead7]`}
+        onClick={() => setUi({ open: project.slug })}
+        aria-label={`${project.name}: open the full story`}
+        className={`${glass} peek-in pointer-events-auto flex w-full max-w-[33rem] items-stretch gap-3 rounded-2xl p-3 text-left text-[#f3ead7] transition-colors hover:border-white/25 sm:gap-4 sm:p-3.5`}
       >
-        <span className="h-2.5 w-2.5 rounded-full" style={{ background: accentOf(place.slug) }} />
-        <span className="text-[14px]">
-          <span className="font-semibold">{project.name}</span>
-          <span className="text-[#a9a294]"> · {project.tagline.split(":")[0].split(".")[0]}</span>
+        {m?.kind === "image" && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={m.src} alt="" className="hidden w-28 shrink-0 rounded-lg border border-white/10 object-cover object-top sm:block" />
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block font-mono text-[10.5px] uppercase tracking-[0.14em]" style={{ color: accent }}>
+            {project.kind} · {project.year}
+          </span>
+          <span className="mt-0.5 block text-[16px] leading-tight font-semibold">
+            {project.name}
+            {project.nameBn && (
+              <span lang="bn" className="ml-1.5 font-bangla font-normal" style={{ color: accent }}>
+                {project.nameBn}
+              </span>
+            )}
+          </span>
+          <span className="mt-1 line-clamp-2 text-[13px] leading-snug text-[#cfc8b9]">{project.tagline}</span>
+          {project.metric && (
+            <span className="mt-1 block truncate text-[12px] text-[#a9a294]">
+              <span className="font-mono" style={{ color: accent }}>
+                {project.metric.value}
+              </span>{" "}
+              {project.metric.label}
+            </span>
+          )}
         </span>
-        <span className="ml-2 rounded-full border border-white/20 px-2.5 py-0.5 font-mono text-[11px] text-[#ffcf6e]">
-          <span className="hidden sm:inline">E · </span>look
+        <span className="self-center rounded-full border border-white/20 px-2.5 py-1 font-mono text-[11px] whitespace-nowrap text-[#ffcf6e]">
+          {touch ? "tap" : "E"} · full story
         </span>
       </button>
     </div>
@@ -243,7 +271,7 @@ function Panel() {
           onClick={() => setUi({ open: null })}
           className="-mt-1 -mr-2 inline-flex min-h-10 items-center rounded-full px-3 font-mono text-[12px] text-[#a9a294] hover:text-white"
         >
-          ✕ close <span className="ml-1 hidden sm:inline">(esc)</span>
+          ✕ close <span className="ml-1 hidden sm:inline">(E)</span>
         </button>
       </div>
       <h2 className="mt-2 text-[1.7rem] leading-tight font-semibold tracking-[-0.01em]">
@@ -485,16 +513,16 @@ export default function Hud({
               <Minimap compact={false} />
             </div>
           )}
-          {!small && hint && (
+          {!small && hint && !ui.near && (
             <p className="absolute bottom-5 left-5 z-10 max-w-[34rem] font-mono text-[12px] leading-relaxed text-[#a9a294]">
-              arrows / W A S D ride · H bell · E look · Esc close
+              arrows / W A S D ride · H bell · E open or close a story
               <br />
               stop beside someone waving to give them a ride
             </p>
           )}
           {touch && !ui.open && <TouchControls />}
           <TripBanner />
-          <Prompt />
+          <Peek touch={touch} />
           <Panel />
           <Toast />
         </>

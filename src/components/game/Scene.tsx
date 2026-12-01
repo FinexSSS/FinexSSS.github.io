@@ -437,6 +437,9 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
   const unstick = useRef({ slow: 0, reverse: 0, side: 1 });
   const look = useMemo(() => new THREE.Vector3(), []);
   const crane = useMemo(() => ({ pos: new THREE.Vector3(), look: new THREE.Vector3(), follow: new THREE.Vector3() }), []);
+  // Stopped at a place, the camera eases round to face it: how far (0 to 1), and for how long the
+  // rickshaw has been standing still.
+  const framing = useRef({ amount: 0, still: 0, x: 0, y: 0, z: 0, lx: 0, ly: 0, lz: 0 });
 
   useFrame(({ camera }, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
@@ -547,10 +550,42 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
     const fx = Math.sin(rider.heading);
     const fz = Math.cos(rider.heading);
     const back = wide ? 10 : 13;
-    const up = wide ? 5.2 : 7;
-    const cx = rider.x - fx * back;
-    const cz = rider.z - fz * back;
+    let up = wide ? 5.2 : 7;
+    let cx = rider.x - fx * back;
+    let cz = rider.z - fz * back;
     look.set(rider.x + fx * 5, 1.4, rider.z + fz * 5);
+
+    // Standing still at a shop, the view swings round to its front (and, with the story open
+    // beside it, keeps the shop clear of the panel). Any key brings it straight back.
+    const f = framing.current;
+    const place = near ? PLACES.find((p) => p.slug === near) : undefined;
+    const still = throttle === 0 && steer === 0 && Math.abs(rider.speed) < 0.4 && ui.started;
+    f.still = still ? f.still + dt : 0;
+    const want = place && place.kind !== "pond" && place.kind !== "tree" && f.still > 0.7 ? 1 : 0;
+    if (place && want) {
+      const nx = Math.sin(place.facing);
+      const nz = Math.cos(place.facing);
+      const tx = Math.cos(place.facing);
+      const tz = -Math.sin(place.facing);
+      const front = { x: place.x + nx * (place.d / 2), z: place.z + nz * (place.d / 2) };
+      // Stand on the rickshaw's side of the shop, a little along the street.
+      const side = (rider.x - front.x) * tx + (rider.z - front.z) * tz > 0 ? 1 : -1;
+      const shift = ui.open && wide ? 3.2 : 0;
+      f.x = front.x + nx * 12.5 + tx * side * 2.5;
+      f.z = front.z + nz * 12.5 + tz * side * 2.5;
+      f.y = 3.4;
+      f.lx = front.x + nx * 2 + tx * shift;
+      f.ly = 2.2;
+      f.lz = front.z + nz * 2 + tz * shift;
+    }
+    f.amount += (want - f.amount) * (1 - Math.exp(-dt * (want ? 1.4 : 5)));
+    if (f.amount > 0.001) {
+      const e = f.amount * f.amount * (3 - 2 * f.amount);
+      cx += (f.x - cx) * e;
+      cz += (f.z - cz) * e;
+      up += (f.y - up) * e;
+      look.set(look.x + (f.lx - look.x) * e, look.y + (f.ly - look.y) * e, look.z + (f.lz - look.z) * e);
+    }
     // The opening shot: from high over the street, swooping down behind the rickshaw.
     const since = rider.startedAt === NOT_STARTED ? 0 : performance.now() / 1000 - rider.startedAt;
     const intro = Math.min(1, since / 2.8);

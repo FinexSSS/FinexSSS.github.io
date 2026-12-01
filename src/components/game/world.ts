@@ -151,10 +151,34 @@ export const FIREFLIES: { x: number; z: number }[] = [
 // On the south road, heading east (forward is (sin heading, cos heading)).
 export const START = { x: -46, z: 38, heading: Math.PI / 2 };
 
-/** Seats in front of the khichuri stall, z measured out from the shop's wall (matched by solids.ts). */
-export const STALL_SEATS: { name: "chair" | "stool"; x: number; z: number; turn: number }[] = [
-  { name: "chair", x: -1.3, z: 3.4, turn: 2.8 },
-  { name: "chair", x: 0.3, z: 3.7, turn: 3.4 },
-  { name: "chair", x: 1.9, z: 3.3, turn: 3.0 },
-  { name: "stool", x: -3.0, z: 3.1, turn: 0.4 },
-];
+/**
+ * The khichuri and cha stall, measured from the shop's wall: x along it, z out towards the road
+ * (Places.tsx draws it, solids.ts makes it solid, People.tsx puts the people in it). A cook
+ * stirs a big pot of khichuri on a clay stove; the cha-wala stands behind a counter of biscuit
+ * jars, with bananas and bread hanging from the tarp; customers sit on a bench or stand with a cup.
+ */
+export const STALL = {
+  chula: { x: -2.3, z: 1.25, r: 0.62 },
+  counter: { x: 1.0, z: 1.15, w: 3.2, d: 0.75, h: 0.95 },
+  bench: { x: 0.9, z: 2.75, w: 2.4 },
+  table: { x: -5.4, z: 2.4 },
+  chairs: [
+    { x: -6.25, z: 2.25, turn: 1.4 },
+    { x: -4.6, z: 2.95, turn: -2.3 },
+  ],
+  poles: [
+    { x: -3.9, z: 2.65 },
+    { x: 4.3, z: 2.65 },
+  ],
+  lpg: { x: -0.95, z: 0.45 },
+  pulsar: { x: 6.7, z: 3.4, turn: -1.25 },
+  /** Who is where, and which way they face (turned from the shop's own facing; 0 faces the road). */
+  cook: { x: -2.3, z: 0.42, turn: 0 },
+  chawala: { x: 1.2, z: 0.4, turn: 0.15 },
+  benchSitters: [
+    { x: 0.35, z: 2.75, turn: Math.PI },
+    { x: 1.55, z: 2.75, turn: Math.PI },
+  ],
+  drinker: { x: 3.1, z: 1.85, turn: -2.2 },
+  chairSitter: { x: -6.25, z: 2.25, turn: 1.4 },
+};

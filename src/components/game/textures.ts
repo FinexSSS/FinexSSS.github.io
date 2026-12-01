@@ -175,7 +175,6 @@ export function facadeGlowTexture(seed: number, cols = 6, rows = 4, lit = 0.55) 
   return finish(c);
 }
 
-/** Coloured stripes for awnings. */
 export function stripesTexture(colours: string[], n = 8) {
   const { c, ctx } = canvas(256, 64);
   for (let i = 0; i < n; i++) {
@@ -323,5 +322,49 @@ export function posterTexture(headline: string, line: string, paper: string, ink
   ctx.lineTo(w, h - 40 - rand() * 30);
   ctx.fill();
   ctx.globalCompositeOperation = "source-over";
+  return finish(c);
+}
+
+/** A hand-painted shop board, as on every cha stall: a bright border, flowers in the corners and
+ * Bangla lettering. */
+export function boardTexture(headline: string, line: string, bg: string, ink: string, border: string) {
+  const w = 512;
+  const h = 160;
+  const { c, ctx } = canvas(w, h);
+  ctx.fillStyle = border;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = bg;
+  ctx.fillRect(12, 12, w - 24, h - 24);
+  const corners: [number, number][] = [
+    [32, 32],
+    [w - 32, 32],
+    [32, h - 32],
+    [w - 32, h - 32],
+  ];
+  for (const [x, y] of corners) {
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      ctx.fillStyle = i % 2 ? "#ff4f7b" : "#ffd23f";
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(a) * 8, y + Math.sin(a) * 8, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#2a9d8f";
+    ctx.beginPath();
+    ctx.arc(x, y, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = ink;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  let size = 70;
+  ctx.font = `700 ${size}px ${families.bangla}`;
+  while (ctx.measureText(headline).width > w - 110 && size > 28) {
+    size -= 4;
+    ctx.font = `700 ${size}px ${families.bangla}`;
+  }
+  ctx.fillText(headline, w / 2, h * 0.42);
+  ctx.font = `600 28px ${families.bangla}`;
+  ctx.fillText(line, w / 2, h * 0.8);
   return finish(c);
 }

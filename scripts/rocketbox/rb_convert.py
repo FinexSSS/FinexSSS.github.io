@@ -2,6 +2,7 @@
 
     python rb_convert.py inspect Male_Adult_15
     python rb_convert.py all
+    python rb_convert.py anims    (animations only)
 """
 import base64
 import json
@@ -58,11 +59,11 @@ try:
         a = sys.argv[2]
         print(json.dumps(js(f"inspectAvatar({json.dumps(a)}, {json.dumps(a + '.fbx')})"), indent=1)[:6000])
     else:
-        for a in AVATARS:
+        for a in AVATARS if sys.argv[1] == "all" else []:
             data = base64.b64decode(js(f"convertAvatar({json.dumps(a)}, {json.dumps(a + '.fbx')})"))
             open(f"{OUT}/{a}.glb", "wb").write(data)
             print(a, len(data) // 1024, "KB", flush=True)
-        for sex, avatar, names in [("m", "Male_Adult_15", ["walk", "idle", "wave", "sit", "phone", "umbrella"]), ("f", "Female_Adult_06", ["walk", "idle", "wave", "sit", "umbrella"])]:
+        for sex, avatar, names in [("m", "Male_Adult_15", ["walk", "idle", "wave", "sit", "phone", "umbrella", "drink", "talk", "work", "worktable"]), ("f", "Female_Adult_06", ["walk", "idle", "wave", "sit", "umbrella"])]:
             anims = [[nm, f"/rb/anims/{sex}_{nm}.fbx"] for nm in names]
             r = js(f"convertAnims({json.dumps(avatar)}, {json.dumps(avatar + '.fbx')}, {json.dumps(anims)})")
             data = base64.b64decode(r["glb"])

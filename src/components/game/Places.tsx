@@ -8,6 +8,7 @@ import { Placed } from "./Models";
 import { type SurfaceName, useSurface } from "./Surfaces";
 
 import {
+  boardTexture,
   chalkboardTexture,
   facadeGlowTexture,
   facadeTexture,
@@ -16,9 +17,8 @@ import {
   posterTexture,
   seeded,
   signTexture,
-  stripesTexture,
 } from "./textures";
-import { type Place, POND, STALL_SEATS } from "./world";
+import { type Place, POND, STALL } from "./world";
 
 const ACCENT: Record<string, string> = {
   uddhar: "#4dd6a0",
@@ -202,6 +202,46 @@ export function LightPool({
   );
 }
 
+/** The repairman's bench on the pavement: a small table, a lamp, an opened phone and a circuit board. */
+function RepairBench({ x, z }: { x: number; z: number }) {
+  const glow = useMemo(() => glowTexture("#fff1c9"), []);
+  return (
+    <group position={[x, 0, z]}>
+      <mesh position={[0, 0.76, 0]}>
+        <boxGeometry args={[1.2, 0.04, 0.6]} />
+        <meshStandardMaterial color="#6b5a45" roughness={0.85} />
+      </mesh>
+      {[-0.52, 0.52].map((lx) => (
+        <mesh key={lx} position={[lx, 0.37, 0]}>
+          <boxGeometry args={[0.05, 0.74, 0.5]} />
+          <meshStandardMaterial color="#3d342b" roughness={0.9} />
+        </mesh>
+      ))}
+      <mesh position={[0.15, 0.785, 0.05]}>
+        <boxGeometry args={[0.22, 0.012, 0.16]} />
+        <meshStandardMaterial color="#1f7a4a" roughness={0.6} />
+      </mesh>
+      <mesh position={[-0.2, 0.787, 0.08]} rotation={[0, 0.3, 0]}>
+        <boxGeometry args={[0.08, 0.012, 0.16]} />
+        <meshStandardMaterial color="#111418" roughness={0.3} />
+      </mesh>
+      {/* The lamp: a stem, a hot bulb, its glow and the pool on the table. */}
+      <mesh position={[0.48, 0.98, -0.18]}>
+        <cylinderGeometry args={[0.012, 0.012, 0.42, 6]} />
+        <meshStandardMaterial color="#2b2b2b" />
+      </mesh>
+      <mesh position={[0.4, 1.17, -0.12]}>
+        <sphereGeometry args={[0.04, 10, 8]} />
+        <meshBasicMaterial color="#fff6dd" toneMapped={false} />
+      </mesh>
+      <sprite position={[0.4, 1.17, -0.12]} scale={[0.7, 0.7, 0.7]}>
+        <spriteMaterial map={glow} transparent opacity={0.7} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </sprite>
+      <LightPool x={0.1} z={0.3} size={3.2} colour="#ffe2a8" opacity={0.45} />
+    </group>
+  );
+}
+
 /** uddhar: an electronics repair shop with a giant SD card whose sectors blink green and red. */
 function Repair({ place }: { place: Place }) {
   const cells = useRef<THREE.InstancedMesh>(null);
@@ -245,6 +285,7 @@ function Repair({ place }: { place: Place }) {
         <Placed name="chair" position={[-6, 0, place.d / 2 + 1.6]} turn={0.5} shadow={[0.7, 0.7]} />
         <Placed name="stool" position={[-4.9, 0, place.d / 2 + 2.3]} turn={-0.3} shadow={[0.6, 0.6]} />
       </Suspense>
+      <RepairBench x={-3.2} z={place.d / 2 + 1.25} />
       <group position={[2.5, place.h + 4.2, 0.5]}>
       <mesh geometry={card}>
         <meshStandardMaterial color="#1a2433" roughness={0.6} />
@@ -258,13 +299,11 @@ function Repair({ place }: { place: Place }) {
   );
 }
 
-/** khichuri: a street food stall with a striped awning and a steaming pot. */
-function Stall({ place }: { place: Place }) {
-  const awning = useMemo(() => stripesTexture(["#e63946", "#f1faee", "#e63946", "#ffd23f"], 10), []);
+/** Steam rising from a pot: soft points drifting up and spreading. */
+function Steam({ n = 18, height = 3.2, spread = 0.35, size = 1.1 }: { n?: number; height?: number; spread?: number; size?: number }) {
   const steam = useRef<THREE.Points>(null);
   const glow = useMemo(() => glowTexture("#f4f4f4"), []);
-  const n = 18;
-  const initial = useMemo(() => new Float32Array(n * 3), []);
+  const initial = useMemo(() => new Float32Array(n * 3), [n]);
   useFrame(({ clock }) => {
     const attr = steam.current?.geometry.attributes.position;
     if (!attr) return;
@@ -272,50 +311,220 @@ function Stall({ place }: { place: Place }) {
     const t = clock.elapsedTime;
     for (let i = 0; i < n; i++) {
       const phase = (t * 0.35 + i / n) % 1;
-      pos[i * 3] = Math.sin(i * 12.9 + t) * 0.35 * phase;
-      pos[i * 3 + 1] = phase * 3.2;
-      pos[i * 3 + 2] = Math.cos(i * 7.7 + t) * 0.35 * phase;
+      pos[i * 3] = Math.sin(i * 12.9 + t) * spread * phase;
+      pos[i * 3 + 1] = phase * height;
+      pos[i * 3 + 2] = Math.cos(i * 7.7 + t) * spread * phase;
     }
     attr.needsUpdate = true;
   });
+  return (
+    <points ref={steam}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[initial, 3]} />
+      </bufferGeometry>
+      <pointsMaterial map={glow} size={size} transparent opacity={0.3} depthWrite={false} blending={THREE.AdditiveBlending} />
+    </points>
+  );
+}
+
+type Item = { p: [number, number, number]; s?: [number, number, number]; r?: [number, number, number]; c?: string };
+
+/** Small things repeated: one draw call for all of them, each with its own place, size and colour. */
+function Many({ items, geometry, material }: { items: Item[]; geometry: THREE.BufferGeometry; material: THREE.Material }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const colour = new THREE.Color();
+    items.forEach((it, i) => {
+      q.setFromEuler(e.set(...(it.r ?? [0, 0, 0])));
+      m.compose(new THREE.Vector3(...it.p), q, new THREE.Vector3(...(it.s ?? [1, 1, 1])));
+      mesh.setMatrixAt(i, m);
+      if (it.c) mesh.setColorAt(i, colour.set(it.c));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }, [items]);
+  return <instancedMesh ref={ref} args={[geometry, material, items.length]} />;
+}
+
+/** The clay stove's fire: a glow at its mouth and on the ground that never quite settles. */
+function Fire({ x, z }: { x: number; z: number }) {
+  const mouth = useRef<THREE.MeshBasicMaterial>(null);
+  const pool = useRef<THREE.MeshBasicMaterial>(null);
+  const tex = useMemo(() => glowTexture("#ff8a2a"), []);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    const f = 0.75 + 0.15 * Math.sin(t * 13) + 0.1 * Math.sin(t * 7.3 + 1.7);
+    mouth.current?.color.setRGB(1.4 * f, (0.42 * f + 0.1) * 1.4 * f, 0.1 * f);
+    if (pool.current) pool.current.opacity = 0.5 * f;
+  });
+  return (
+    <group position={[x, 0, z]}>
+      {/* The stove's mouth: a dark opening with embers glowing inside. */}
+      <mesh position={[0, 0.16, 0.625]}>
+        <planeGeometry args={[0.34, 0.24]} />
+        <meshBasicMaterial color="#1a0d08" />
+      </mesh>
+      <mesh position={[0, 0.15, 0.63]}>
+        <planeGeometry args={[0.42, 0.3]} />
+        <meshBasicMaterial ref={mouth} map={tex} color="#ff7a1a" transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+      <mesh position={[0, 0.035, 1.1]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[2.6, 2.6]} />
+        <meshBasicMaterial ref={pool} map={tex} transparent opacity={0.5} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+const JAR_FILL = ["#c98b3b", "#e7c06a", "#a8562a", "#f2d98d", "#d77a2e"];
+const PACKETS = ["#f6c445", "#e6493a", "#f4efe6", "#3a8fd6", "#f6c445", "#e6493a"];
+
+/**
+ * khichuri: a roadside khichuri and cha stall, as on any Dhaka street at night. A blue tarp on
+ * bamboo poles and a bare tube light; a cook at a clay stove with a big pot of khichuri; the
+ * cha-wala behind a counter of biscuit jars, with bread and bananas hanging over it; a bench and a
+ * plastic table for customers. (The people are in People.tsx.)
+ */
+function Stall({ place }: { place: Place }) {
+  const { chula, counter, bench, table, chairs, poles, lpg, pulsar } = STALL;
+  const top = counter.h;
+  const board = useMemo(() => boardTexture("গরম খিচুড়ি · চা", "দুধ চা ১৫৳ · খিচুড়ি ৬০৳", "#fff4d6", "#b3261e", "#1f6f5c"), []);
+  const tubeGlow = useMemo(() => glowTexture("#e8f4ff"), []);
+  const kit = useMemo(
+    () => ({
+      cylinder: new THREE.CylinderGeometry(1, 1, 1, 14),
+      box: new THREE.BoxGeometry(1, 1, 1),
+      banana: new THREE.CapsuleGeometry(0.028, 0.15, 3, 6),
+      glass: new THREE.MeshStandardMaterial({ color: "#d8ecff", transparent: true, opacity: 0.3, roughness: 0.05, depthWrite: false }),
+      plain: new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.7 }),
+    }),
+    [],
+  );
+  const items = useMemo(() => {
+    const jarX = (i: number) => counter.x - 0.9 + i * 0.36;
+    const back = counter.z - 0.18;
+    const front = counter.z + 0.45;
+    const hangX = [0, 1, 2, 3, 4, 5].map((i) => counter.x - 1.1 + i * 0.3);
+    const bananaX = counter.x + 1.75;
+    return {
+      glass: JAR_FILL.map((_, i): Item => ({ p: [jarX(i), top + 0.14, back], s: [0.12, 0.27, 0.12] })),
+      // What is inside each jar, the red lids, cups on the counter and on the table.
+      solid: [
+        ...JAR_FILL.map((c, i): Item => ({ p: [jarX(i), top + 0.11, back], s: [0.1, 0.2, 0.1], c })),
+        ...JAR_FILL.map((_, i): Item => ({ p: [jarX(i), top + 0.29, back], s: [0.125, 0.04, 0.125], c: "#c0392b" })),
+        ...[0, 1, 2].map((i): Item => ({ p: [counter.x + 0.95 + i * 0.13, top + 0.045, counter.z + 0.22], s: [0.04, 0.08, 0.04], c: "#f4efe6" })),
+        { p: [table.x + 0.12, 0.76, table.z - 0.05], s: [0.04, 0.08, 0.04], c: "#f4efe6" } as Item,
+      ],
+      // Bread and cake packets on strings, and the strings themselves.
+      boxes: [
+        ...hangX.map((x, i): Item => ({ p: [x, 1.98 - (i % 2) * 0.08, front], s: [0.2, 0.26, 0.06], r: [0, (i % 3) * 0.25 - 0.25, 0], c: PACKETS[i] })),
+        ...[...hangX, bananaX].map((x): Item => ({ p: [x, 2.27, front + 0.02], s: [0.006, 0.42, 0.006], c: "#dddddd" })),
+      ],
+      bananas: Array.from({ length: 9 }, (_, i): Item => {
+        const a = (i / 9) * Math.PI * 2;
+        return {
+          p: [bananaX + Math.cos(a) * 0.09, 1.86 - (i % 3) * 0.07, front + 0.05 + Math.sin(a) * 0.09],
+          r: [Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5],
+          c: i % 4 === 0 ? "#b9c43a" : "#e9c84a",
+        };
+      }),
+    };
+  }, [counter, table, top]);
+
   // Everything stands in front of the shop's wall (the group starts at the wall).
   return (
     <group position={[0, 0, place.d / 2]}>
-      <mesh position={[0, 2.45, 0.95]} rotation={[-0.35, 0, 0]}>
-        <planeGeometry args={[place.w * 0.9, 2.2]} />
-        <meshStandardMaterial map={awning} side={THREE.DoubleSide} emissiveMap={awning} emissive="#ffffff" emissiveIntensity={0.35} />
+      {/* Blue tarp on two bamboo poles, sloping from the wall to the front. */}
+      <mesh position={[(poles[0].x + poles[1].x) / 2, 2.55, 1.38]} rotation={[-Math.PI / 2 + 0.17, 0, 0]}>
+        <planeGeometry args={[poles[1].x - poles[0].x + 0.6, 2.85]} />
+        <meshStandardMaterial color="#2463a6" roughness={0.75} side={THREE.DoubleSide} />
       </mesh>
-      <mesh position={[0, 0.55, 1.4]}>
-        <boxGeometry args={[place.w * 0.7, 1.1, 1.6]} />
-        <meshStandardMaterial color="#6b4423" roughness={0.9} />
+      {poles.map((pl) => (
+        <mesh key={pl.x} position={[pl.x, 1.16, pl.z]} scale={[0.05, 2.32, 0.05]} geometry={kit.cylinder}>
+          <meshStandardMaterial color="#c9a46a" roughness={0.9} />
+        </mesh>
+      ))}
+      {/* A bare tube light under the tarp, and the cool pool it throws. */}
+      <mesh position={[counter.x, 2.3, 2.25]} rotation={[0, 0, Math.PI / 2]} scale={[0.025, 1.2, 0.025]} geometry={kit.cylinder}>
+        <meshBasicMaterial color="#f2fbff" toneMapped={false} />
       </mesh>
-      <group position={[-2.5, 1.1, 1.4]}>
-        <mesh position={[0, 0.55, 0]}>
-          <cylinderGeometry args={[1.1, 0.95, 1.1, 20]} />
-          <meshStandardMaterial color="#3b3f45" metalness={0.7} roughness={0.35} />
+      <sprite position={[counter.x, 2.3, 2.27]} scale={[2.4, 0.7, 1]}>
+        <spriteMaterial map={tubeGlow} transparent opacity={0.55} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </sprite>
+      <LightPool x={counter.x - 0.4} z={2.3} size={7.5} colour="#dceeff" opacity={0.4} />
+
+      {/* The clay stove and its pot of khichuri, steaming. */}
+      <group position={[chula.x, 0, chula.z]}>
+        <mesh position={[0, 0.23, 0]} scale={[chula.r, 0.46, chula.r]} geometry={kit.cylinder}>
+          <meshStandardMaterial color="#8a4a30" roughness={1} />
         </mesh>
-        <mesh position={[0, 1.11, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <circleGeometry args={[1.05, 20]} />
-          <meshBasicMaterial color="#ffb347" toneMapped={false} />
+        <mesh position={[0, 0.72, 0]} scale={[0.52, 0.5, 0.52]} geometry={kit.cylinder}>
+          <meshStandardMaterial color="#b9bec4" metalness={0.75} roughness={0.32} />
         </mesh>
-        <points ref={steam} position={[0, 1.2, 0]}>
-          <bufferGeometry>
-            <bufferAttribute attach="attributes-position" args={[initial, 3]} />
-          </bufferGeometry>
-          <pointsMaterial map={glow} size={1.1} transparent opacity={0.35} depthWrite={false} blending={THREE.AdditiveBlending} />
-        </points>
+        <mesh position={[0, 0.975, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[0.5, 18]} />
+          <meshStandardMaterial color="#d6a23e" emissive="#6b4510" emissiveIntensity={0.6} roughness={0.8} />
+        </mesh>
+        <group position={[0, 1, 0]}>
+          <Steam n={16} height={2.4} spread={0.3} size={0.9} />
+        </group>
       </group>
-      <Suspense fallback={null}>
-        {/* A copper urn for cha on the counter, and somebody's Pulsar parked by the stall. */}
-        <Placed name="boiler" position={[2.6, 1.1, 1.4]} />
-        <Placed name="pulsar" position={[place.w * 0.42, 0, 3.4]} turn={-1.25} shadow={[1.1, 2.3]} />
-        {/* A cha stall: plastic chairs and a stool out front, gas beside the stove, pots on the counter. */}
-        {STALL_SEATS.map((c, i) => (
-          <Placed key={i} name={c.name} position={[c.x, 0, c.z]} turn={c.turn} shadow={[0.7, 0.7]} />
+      <Fire x={chula.x} z={chula.z} />
+
+      {/* The counter: dark wood, a lighter top, the painted board on its front. */}
+      <group position={[counter.x, 0, counter.z]}>
+        <mesh position={[0, top / 2 - 0.02, 0]} scale={[counter.w, top - 0.04, counter.d]} geometry={kit.box}>
+          <meshStandardMaterial color="#5a3a22" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, top - 0.02, 0.03]} scale={[counter.w + 0.12, 0.05, counter.d + 0.1]} geometry={kit.box}>
+          <meshStandardMaterial color="#8b6a45" roughness={0.8} />
+        </mesh>
+        <mesh position={[0, top * 0.5, counter.d / 2 + 0.011]}>
+          <planeGeometry args={[counter.w * 0.82, counter.w * 0.82 * 0.3125]} />
+          <meshStandardMaterial map={board} roughness={0.8} emissiveMap={board} emissive="#ffffff" emissiveIntensity={0.18} />
+        </mesh>
+      </group>
+      <Many geometry={kit.cylinder} material={kit.glass} items={items.glass} />
+      <Many geometry={kit.cylinder} material={kit.plain} items={items.solid} />
+      <Many geometry={kit.box} material={kit.plain} items={items.boxes} />
+      <Many geometry={kit.banana} material={kit.plain} items={items.bananas} />
+
+      {/* A wooden bench for customers, and a plastic table with two chairs. */}
+      <group position={[bench.x, 0, bench.z]}>
+        <mesh position={[0, 0.43, 0]} scale={[bench.w, 0.05, 0.36]} geometry={kit.box}>
+          <meshStandardMaterial color="#7a5533" roughness={0.9} />
+        </mesh>
+        {[-1, 1].map((sx) => (
+          <mesh key={sx} position={[sx * (bench.w / 2 - 0.12), 0.2, 0]} scale={[0.06, 0.41, 0.3]} geometry={kit.box}>
+            <meshStandardMaterial color="#5e4026" roughness={0.9} />
+          </mesh>
         ))}
-        <Placed name="lpg" position={[-place.w * 0.35 - 0.55, 0, 1.2]} shadow={[0.55, 0.55]} />
-        <Placed name="brasspot" position={[0.9, 1.1, 1.2]} />
-        <Placed name="enamelpot" position={[1.6, 1.1, 1.55]} turn={0.6} />
+      </group>
+      <group position={[table.x, 0, table.z]}>
+        <mesh position={[0, 0.71, 0]} scale={[0.42, 0.03, 0.42]} geometry={kit.cylinder}>
+          <meshStandardMaterial color="#e8edf0" roughness={0.6} />
+        </mesh>
+        <mesh position={[0, 0.35, 0]} scale={[0.04, 0.7, 0.04]} geometry={kit.cylinder}>
+          <meshStandardMaterial color="#e8edf0" roughness={0.6} />
+        </mesh>
+      </group>
+
+      <Suspense fallback={null}>
+        {/* The copper urn for cha and a kettle on the counter, a pot by the stove, gas against the
+            wall, plastic chairs and somebody's Pulsar. */}
+        <Placed name="boiler" position={[counter.x + 1.25, top, counter.z - 0.12]} />
+        <Placed name="enamelpot" position={[counter.x - 1.25, top, counter.z + 0.05]} turn={0.6} />
+        <Placed name="brasspot" position={[chula.x - 1.0, 0, chula.z - 0.55]} />
+        <Placed name="lpg" position={[lpg.x, 0, lpg.z]} shadow={[0.55, 0.55]} />
+        <Placed name="pulsar" position={[pulsar.x, 0, pulsar.z]} turn={pulsar.turn} shadow={[1.1, 2.3]} />
+        {chairs.map((c, i) => (
+          <Placed key={i} name="chair" position={[c.x, 0, c.z]} turn={c.turn} shadow={[0.7, 0.7]} />
+        ))}
       </Suspense>
     </group>
   );
@@ -525,6 +734,10 @@ function Office({ place }: { place: Place }) {
           <meshBasicMaterial color="#5fe0ff" toneMapped={false} />
         </mesh>
       ))}
+      {/* The night guard's chair by the door. */}
+      <Suspense fallback={null}>
+        <Placed name="chair" position={[4.3, 0, 0.95]} turn={-0.3} shadow={[0.7, 0.7]} />
+      </Suspense>
     </group>
   );
 }

@@ -18,6 +18,10 @@ ANIMS = {
     "m_sit": "all_animations_max_motextr_static/m_sit_chair_idle_neutral_01.max.fbx",
     "m_phone": "all_animations_max_motextr_static/m_cell_phone_talk_01.max.fbx",
     "m_umbrella": "all_animations_max_motextr_static/m_umbrella_idle_01.max.fbx",
+    "m_drink": "all_animations_max_motextr_static/m_drink_drinking.max.fbx",
+    "m_talk": "all_animations_max_motextr_static/m_gestic_talk_neutral_01.max.fbx",
+    "m_work": "all_animations_max_motextr_static/m_work_mid.max.fbx",
+    "m_worktable": "all_animations_max_motextr_static/m_work_table.max.fbx",
     "f_walk": "all_animations_max_motextr_xy/f_walk_neutral.max.fbx",
     "f_idle": "all_animations_max_motextr_static/f_idle_neutral_01.max.fbx",
     "f_wave": "all_animations_max_motextr_static/f_wave_01.max.fbx",
@@ -49,5 +53,5 @@ for a in PICK:
 for name, rel in ANIMS.items():
     total += fetch("Assets/Animations/" + rel, f"{OUT}/anims/{name}.fbx")
     print("anim", name, flush=True)
-total += fetch("LICENSE", f"{OUT}/LICENSE")
+total += fetch("LICENSE.md", f"{OUT}/LICENSE.md")
 print(f"done: {total / 1e6:.1f} MB")
