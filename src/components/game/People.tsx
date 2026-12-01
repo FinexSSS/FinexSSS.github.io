@@ -130,7 +130,7 @@ const POND_LOOP = loopOf(Array.from({ length: 96 }, (_, i) => ({ x: Math.cos((i 
 const FOOTPATH = loopOf(roadside(1, RING.width / 2 + 0.75));
 const WALK_SPEED = 1.35;
 
-type Walker = { person: Person; loop: ReturnType<typeof loopOf>; d: number; dir: 1 | -1; speed: number; paused: number };
+type Walker = { person: Person; loop: ReturnType<typeof loopOf>; d: number; dir: 1 | -1; speed: number; aside: number };
 
 /** Everyone except the passenger. */
 type CrowdState = { walkers: Walker[]; still: Person[] };
@@ -153,7 +153,7 @@ function buildCrowd(assets: Assets, light: boolean): CrowdState {
   const add = (loop: ReturnType<typeof loopOf>, w: Who, d: number, dir: 1 | -1, speed: number) => {
     const person = make(w);
     person.play("walk", 0, rand());
-    walkers.push({ person, loop, d, dir, speed, paused: 0 });
+    walkers.push({ person, loop, d, dir, speed, aside: 0 });
   };
   add(POND_LOOP, pick(1), 0, 1, 1.1);
   add(FOOTPATH, pick(2), FOOTPATH.total * 0.18, -1, WALK_SPEED);
@@ -192,25 +192,29 @@ function buildCrowd(assets: Assets, light: boolean): CrowdState {
   return { walkers, still };
 }
 
-/** Move everyone on by `dt`: walkers stop for the rickshaw, then carry on. */
+/** Move everyone on by `dt`. Walkers step aside and slow down when the rickshaw comes close, as
+ * people on a footpath do, instead of standing in its way. */
 function stepCrowd(crowd: CrowdState, dt: number) {
   PEOPLE_BODIES.length = 0;
   for (const w of crowd.walkers) {
     const here = w.loop.at(w.d);
-    const ahead = w.loop.at(w.d + w.dir * 2.2);
-    const blocked = Math.hypot(rider.x - ahead.x, rider.z - ahead.z) < 2.4;
-    w.paused = blocked ? 0.8 : Math.max(0, w.paused - dt);
-    if (w.paused > 0) w.person.play("idle");
-    else {
-      w.person.play("walk");
-      w.d += w.dir * w.speed * dt;
-    }
+    // Away from the road (or the pond): the side to step to.
+    const nx = Math.cos(here.heading);
+    const nz = -Math.sin(here.heading);
+    const out = nx * here.x + nz * here.z > 0 ? 1 : -1;
+    const x = here.x + nx * out * w.aside;
+    const z = here.z + nz * out * w.aside;
+    const close = Math.hypot(rider.x - x, rider.z - z) < 3.6;
+    w.aside += ((close ? 1.3 : 0) - w.aside) * Math.min(1, dt * 3);
+    const speed = close ? w.speed * 0.35 : w.speed;
+    w.d += w.dir * speed * dt;
+    w.person.play("walk");
     const walk = w.person.actions.get("walk");
-    if (walk) walk.timeScale = w.speed / WALK_SPEED;
-    w.person.root.position.set(here.x, 0, here.z);
+    if (walk) walk.timeScale = speed / WALK_SPEED;
+    w.person.root.position.set(x, 0, z);
     w.person.root.rotation.y = here.heading + (w.dir < 0 ? Math.PI : 0);
     w.person.tick(dt);
-    PEOPLE_BODIES.push({ x: here.x, z: here.z, r: 0.35 });
+    PEOPLE_BODIES.push({ x, z, r: 0.35 });
   }
   for (const person of crowd.still) {
     person.tick(dt);

@@ -463,13 +463,13 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
       steer = THREE.MathUtils.clamp(diff * 2.2, -1, 1);
       throttle = rider.route.length <= 1 && dist < 8 ? 0.35 : Math.abs(diff) > 1.2 ? 0.4 : 1;
       // Look ahead: steer round anything solid in the way (lamp posts, props, people, traffic).
-      // On the last leg only people and traffic count, so the goal itself is never avoided.
+      // In the final few metres only people and traffic count, so the goal itself is never avoided.
       const fx = Math.sin(rider.heading);
       const fz = Math.cos(rider.heading);
       const px = rider.x + fx * 2.2;
       const pz = rider.z + fz * 2.2;
-      const lastLeg = rider.route.length <= 1;
-      for (const list of lastLeg ? [TRAFFIC_BODIES, PEOPLE_BODIES] : [SOLIDS, TRAFFIC_BODIES, PEOPLE_BODIES]) {
+      const arriving = rider.route.length <= 1 && dist < 7;
+      for (const list of arriving ? [TRAFFIC_BODIES, PEOPLE_BODIES] : [SOLIDS, TRAFFIC_BODIES, PEOPLE_BODIES]) {
         const r = pushOut(px, pz, 0.9, list);
         if (!r.hit) continue;
         // Which side the obstacle pushes toward: turn that way.
@@ -769,7 +769,7 @@ export function routeTo(slug: string) {
       { x: 0, z: POND.rz + 4 },
       { x: 0, z: -POND.rz - 4 },
       { x: POND.rx + 4, z: 0 },
-      { x: -POND.rx - 4, z: 0 },
+      // Not from the west: Yggdrasil stands on that path.
     ];
     goal = edges.reduce((b, e) => (Math.hypot(e.x - rider.x, e.z - rider.z) < Math.hypot(b.x - rider.x, b.z - rider.z) ? e : b));
   }
