@@ -15,6 +15,7 @@ import { PlaceView } from "./Places";
 import { getTier, initialTier, settingsFor, stepDown, type Tier, useTier } from "./quality";
 import Rain from "./Rain";
 import Rickshaw from "./Rickshaw";
+import Streetscape from "./Streetscape";
 import Vendors from "./Vendors";
 import { LAMP_SPOTS, pushOut, SOLIDS, TREE_SPOTS } from "./solids";
 import { type Surface, useSurface } from "./Surfaces";
@@ -992,6 +993,7 @@ export default function Scene({ events, wide, onLoaded }: { events: SceneEvents;
       {set.lights && <RideLight />}
       <Rickshaw />
       <Vendors />
+      <Streetscape />
       <Suspense fallback={null}>
         <PassengerPerson />
         <Crowd />

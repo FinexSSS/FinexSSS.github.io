@@ -150,8 +150,24 @@ export function facadeTexture(wall: string, seed: number, cols = 6, rows = 4, li
       ctx.fillRect(x, y + rh * 0.27, cw * 0.56, 2);
       ctx.fillStyle = "rgba(0,0,0,0.35)";
       ctx.fillRect(x - cw * 0.03, y + rh * 0.55, cw * 0.62, Math.max(3, rh * 0.04));
+      // Monsoon stains: dark streaks run down the plaster from the corners of each sill.
+      for (const sx of [x + cw * 0.02, x + cw * 0.5]) {
+        if (rand() < 0.35) continue;
+        const len = rh * (0.25 + rand() * 0.55);
+        const g = ctx.createLinearGradient(0, y + rh * 0.58, 0, y + rh * 0.58 + len);
+        g.addColorStop(0, "rgba(25,22,18,0.38)");
+        g.addColorStop(1, "rgba(25,22,18,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(sx, y + rh * 0.58, cw * (0.04 + rand() * 0.06), len);
+      }
     }
   }
+  // Damp along the top of the wall, where the roof's rain runs over.
+  const damp = ctx.createLinearGradient(0, 0, 0, h * 0.12);
+  damp.addColorStop(0, "rgba(20,24,18,0.4)");
+  damp.addColorStop(1, "rgba(20,24,18,0)");
+  ctx.fillStyle = damp;
+  ctx.fillRect(0, 0, w, h * 0.12);
   return finish(c);
 }
 
@@ -459,4 +475,57 @@ export function interiorTexture(kind: string, seed: number, aspect: number) {
   ctx.fillStyle = v;
   ctx.fillRect(0, 0, w, h);
   return finish(c);
+}
+
+/** A shop's flex board: a bright printed banner with its name in Bangla and a phone number. */
+export function flexTexture(name: string, phone: string, bg: string, ink: string) {
+  const w = 1024;
+  const h = 166;
+  const { c, ctx } = canvas(w, h);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+  // A printed border and a glossy band, as on vinyl.
+  ctx.strokeStyle = ink;
+  ctx.globalAlpha = 0.6;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(10, 10, w - 20, h - 20);
+  ctx.globalAlpha = 0.12;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, w, h * 0.35);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = ink;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  let size = 84;
+  ctx.font = `600 ${size}px ${families.bangla}`;
+  while (ctx.measureText(name).width > w - 80 && size > 40) {
+    size -= 4;
+    ctx.font = `600 ${size}px ${families.bangla}`;
+  }
+  ctx.fillText(name, w / 2, h * 0.44);
+  ctx.font = `600 26px ${families.bangla}`;
+  ctx.fillText(`মোবাইল: ${phone}`, w / 2, h * 0.82);
+  return finish(c);
+}
+
+/** An iron balcony grille: upright bars, a band of loops through the middle, a frame. */
+export function grilleTexture() {
+  const s = 128;
+  const { c, ctx } = canvas(s, s);
+  ctx.clearRect(0, 0, s, s);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, s, 5);
+  ctx.fillRect(0, s - 5, s, 5);
+  for (let x = 4; x < s; x += 14) ctx.fillRect(x, 0, 3, s);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 3;
+  for (let x = 11; x < s; x += 14) {
+    ctx.beginPath();
+    ctx.arc(x, s * 0.5, 6, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  t.repeat.set(3, 1);
+  return t;
 }

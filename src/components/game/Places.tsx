@@ -17,7 +17,6 @@ import {
   glowTexture,
   glyphTexture,
   interiorTexture,
-  posterTexture,
   seeded,
   signTexture,
 } from "./textures";
@@ -109,41 +108,6 @@ function TinShed({ place }: { place: Place }) {
   );
 }
 
-const POSTERS: [string, string, string, string][] = [
-  ["টু-লেট", "২ রুম, ১ বাথ", "#f4f1e6", "#c0281e"],
-  ["টিউশন", "গণিত ও ইংরেজি", "#fff3a8", "#1d3a8a"],
-  ["জরুরি", "হারানো বিজ্ঞপ্তি", "#ffd9d0", "#202020"],
-  ["সাবলেট", "মেয়েদের জন্য", "#d8f0ff", "#0b5c3a"],
-  ["কম্পিউটার", "শেখানো হয়", "#e9ffd8", "#7a1f6b"],
-];
-
-/** Paper posters pasted beside the shop front, a little crooked, some overlapping. */
-function Posters({ place, seed }: { place: Place; seed: number }) {
-  const sheets = useMemo(() => {
-    const rand = seeded(seed * 7 + 3);
-    const n = 2 + Math.floor(rand() * 2);
-    return Array.from({ length: n }, (_, i) => {
-      const [head, line, paper, ink] = POSTERS[(seed + i * 2) % POSTERS.length];
-      return {
-        tex: posterTexture(head, line, paper, ink, seed * 13 + i),
-        x: place.w / 2 - 1.2 - i * 0.62 - rand() * 0.3,
-        y: 1.45 + (rand() - 0.5) * 0.35,
-        tilt: (rand() - 0.5) * 0.12,
-      };
-    });
-  }, [place.w, seed]);
-  return (
-    <group>
-      {sheets.map((s, i) => (
-        <mesh key={i} position={[s.x, s.y, place.d / 2 + 0.035 + i * 0.002]} rotation={[0, 0, s.tilt]}>
-          <planeGeometry args={[0.56, 0.79]} />
-          <meshStandardMaterial map={s.tex} transparent alphaTest={0.5} roughness={0.95} />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
 /** A block with lit windows on its sides, a dark roof, a door, shutters and a neon sign. */
 function Building({ place, seed }: { place: Place; seed: number }) {
   const { w, d, h, sign, slug } = place;
@@ -168,7 +132,6 @@ function Building({ place, seed }: { place: Place; seed: number }) {
         <meshBasicMaterial map={signTex} toneMapped={false} />
       </mesh>
       <LightPool x={0} z={d / 2 + 3} size={9} colour="#ffbf6e" opacity={0.35} />
-      <Posters place={place} seed={seed} />
       {/* Water tanks on the roof, as on nearly every Dhaka building. */}
       <Suspense fallback={null}>
         <Placed name="tank" position={[-w / 2 + 2.4, h, -d / 2 + 1.4]} turn={seed % 2 ? 0.3 : -0.2} />
