@@ -1,0 +1,53 @@
+"""Download six Microsoft Rocketbox avatars (MIT) and the animations the street uses."""
+import json
+import os
+import urllib.parse
+import urllib.request
+
+S = os.path.dirname(os.path.abspath(__file__))
+OUT = "D:/pROJECTS/portfolio/assets-src/rocketbox"
+RAW = "https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/master/"
+UA = {"User-Agent": "portfolio-asset-fetch"}
+
+tree = json.load(open(f"{S}/rocketbox_tree.json"))["tree"]
+PICK = ["Male_Adult_04", "Male_Adult_05", "Male_Adult_15", "Male_Adult_17", "Female_Adult_06", "Female_Adult_11"]
+ANIMS = {
+    "m_walk": "all_animations_max_motextr_xy/m_walk_neutral.max.fbx",
+    "m_idle": "all_animations_max_motextr_static/m_idle_neutral_01.max.fbx",
+    "m_wave": "all_animations_max_motextr_static/m_wave_01.max.fbx",
+    "m_sit": "all_animations_max_motextr_static/m_sit_chair_idle_neutral_01.max.fbx",
+    "m_phone": "all_animations_max_motextr_static/m_cell_phone_talk_01.max.fbx",
+    "m_umbrella": "all_animations_max_motextr_static/m_umbrella_idle_01.max.fbx",
+    "f_walk": "all_animations_max_motextr_xy/f_walk_neutral.max.fbx",
+    "f_idle": "all_animations_max_motextr_static/f_idle_neutral_01.max.fbx",
+    "f_wave": "all_animations_max_motextr_static/f_wave_01.max.fbx",
+    "f_sit": "all_animations_max_motextr_static/f_sit_chair_idle_neutral_01.max.fbx",
+    "f_umbrella": "all_animations_max_motextr_static/f_umbrella_idle_01.max.fbx",
+}
+
+
+def fetch(path, dest):
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    if os.path.exists(dest):
+        return os.path.getsize(dest)
+    url = RAW + urllib.parse.quote(path)
+    data = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=300).read()
+    with open(dest, "wb") as f:
+        f.write(data)
+    return len(data)
+
+
+total = 0
+for a in PICK:
+    for e in tree:
+        p = e["path"]
+        if e["type"] != "blob" or not p.startswith(f"Assets/Avatars/Adults/{a}/"):
+            continue
+        if p.endswith(f"{a}.fbx") or ("Textures/" in p and "_color" in p):
+            total += fetch(p, f"{OUT}/{a}/{p.rsplit('/', 1)[1]}")
+    print("avatar", a, flush=True)
+for name, rel in ANIMS.items():
+    total += fetch("Assets/Animations/" + rel, f"{OUT}/anims/{name}.fbx")
+    print("anim", name, flush=True)
+total += fetch("LICENSE", f"{OUT}/LICENSE")
+print(f"done: {total / 1e6:.1f} MB")

@@ -1,0 +1,121 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+</head><body><script type="module">
+import * as THREE from "three";
+import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
+
+const b64 = (buf) => {
+  const b = new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+/** Load an FBX from /rb/<dir>/, sending its texture references to our PNG copies. */
+async function loadFbx(dir, file) {
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier((url) => {
+    if (/\.(tga|png|jpg)$/i.test(url) && !url.includes(".fbx")) {
+      const base = decodeURIComponent(url).split(/[\\/]/).pop().replace(/\.tga$/i, ".png");
+      return `/rb/${dir}/${base}`;
+    }
+    return url;
+  });
+  const done = new Promise((res) => (manager.onLoad = res));
+  const obj = await new FBXLoader(manager).loadAsync(`/rb/${dir}/${file}`);
+  await Promise.race([done, new Promise((r) => setTimeout(r, 4000))]);
+  return obj;
+}
+
+/** Copy `alpha`'s brightness into `color`'s alpha channel (glTF has no separate opacity map). */
+function withAlpha(colorTex, alphaTex) {
+  const w = colorTex.image.width, h = colorTex.image.height;
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const ctx = c.getContext("2d");
+  ctx.drawImage(colorTex.image, 0, 0, w, h);
+  const rgb = ctx.getImageData(0, 0, w, h);
+  const a = document.createElement("canvas"); a.width = w; a.height = h;
+  const actx = a.getContext("2d");
+  actx.drawImage(alphaTex.image, 0, 0, w, h);
+  const al = actx.getImageData(0, 0, w, h).data;
+  for (let i = 0; i < rgb.data.length; i += 4) rgb.data[i + 3] = al[i];
+  ctx.putImageData(rgb, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.flipY = colorTex.flipY;
+  return t;
+}
+
+window.inspectAvatar = async (dir, file) => {
+  const obj = await loadFbx(dir, file);
+  const mats = [];
+  obj.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const m of [].concat(o.material)) mats.push({ mesh: o.name, skinned: !!o.isSkinnedMesh, name: m.name, type: m.type, map: m.map?.image?.src?.split("/").pop() ?? null, alphaMap: m.alphaMap?.image?.src?.split("/").pop() ?? null, transparent: m.transparent, opacity: m.opacity });
+  });
+  const box = new THREE.Box3().setFromObject(obj, true);
+  const bones = [];
+  obj.traverse((o) => { if (o.isBone) bones.push(o.name); });
+  return { size: box.getSize(new THREE.Vector3()).toArray().map((v) => +v.toFixed(2)), mats, bones: bones.slice(0, 80), rootScale: obj.scale.toArray() };
+};
+
+window.convertAvatar = async (dir, file) => {
+  const obj = await loadFbx(dir, file);
+  obj.traverse((o) => {
+    if (!o.isMesh) return;
+    const conv = (m) => {
+      let map = m.map ?? null;
+      const cut = !!m.alphaMap || m.transparent;
+      // Hair and lashes: their colour texture already carries the alpha; otherwise merge it in.
+      if (map && m.alphaMap && m.alphaMap.image !== map.image) map = withAlpha(map, m.alphaMap);
+      return new THREE.MeshStandardMaterial({
+        name: m.name, map, color: 0xffffff, roughness: 0.85, metalness: 0,
+        alphaTest: cut ? 0.45 : 0, transparent: false, side: cut ? THREE.DoubleSide : THREE.FrontSide,
+      });
+    };
+    o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+  });
+  obj.animations = [];
+  const glb = await new GLTFExporter().parseAsync(obj, { binary: true, maxTextureSize: 1024 });
+  return b64(glb);
+};
+
+/** The clips, cleaned: rotations for every bone; for the root, only its vertical position, so
+ * people walk on the spot and the game moves them. */
+window.convertAnims = async (dir, file, anims) => {
+  const skeleton = await loadFbx(dir, file);
+  const clips = [];
+  const report = [];
+  for (const [name, path] of anims) {
+    const a = await new FBXLoader().loadAsync(path);
+    const clip = a.animations[0];
+    const tracks = [];
+    for (const t of clip.tracks) {
+      if (t.name.endsWith(".quaternion")) { tracks.push(t); continue; }
+      if (!t.name.endsWith(".position")) continue;
+      const bone = t.name.slice(0, -".position".length);
+      // Keep the root's position only (the hips' bob), with its travel removed.
+      if (!/^Bip01$/.test(bone)) continue;
+      const v = t.values.slice();
+      const n = v.length / 3;
+      const range = [0, 1, 2].map((k) => { let lo = Infinity, hi = -Infinity; for (let i = 0; i < n; i++) { lo = Math.min(lo, v[i * 3 + k]); hi = Math.max(hi, v[i * 3 + k]); } return hi - lo; });
+      // The two horizontal axes are those other than the up axis (y after import): pin them.
+      for (let i = 0; i < n; i++) { v[i * 3] = v[0]; v[i * 3 + 2] = v[2]; }
+      tracks.push(new THREE.VectorKeyframeTrack(t.name, t.times, v));
+      report.push({ name, rootRange: range.map((r) => +r.toFixed(1)) });
+    }
+    const c = new THREE.AnimationClip(name, clip.duration, tracks);
+    c.optimize();
+    clips.push(c);
+  }
+  // Only the skeleton goes out: no meshes, just the bones the clips move.
+  const drop = [];
+  skeleton.traverse((o) => { if (o.isMesh) drop.push(o); });
+  drop.forEach((m) => m.parent.remove(m));
+  const glb = await new GLTFExporter().parseAsync(skeleton, { binary: true, animations: clips });
+  return { glb: b64(glb), report, durations: clips.map((c) => [c.name, +c.duration.toFixed(2), c.tracks.length]) };
+};
+document.title = "ready";
+</script></body></html>
