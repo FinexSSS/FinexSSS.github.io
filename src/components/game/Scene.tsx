@@ -209,6 +209,7 @@ function Lamps({ beams }: { beams: boolean }) {
         <planeGeometry args={[13, 13]} />
         <meshBasicMaterial map={pool} transparent opacity={0.26} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </instancedMesh>
+      {beams && <Dust heads={heads3} />}
       {beams && (
         <instancedMesh ref={cones} args={[undefined, undefined, spots.length]} renderOrder={2}>
           <cylinderGeometry args={[0.3, 3.2, 7.6, 20, 1, true]} />
@@ -216,6 +217,43 @@ function Lamps({ beams }: { beams: boolean }) {
         </instancedMesh>
       )}
     </group>
+  );
+}
+
+/** Dust hanging in the lamp light, drifting slowly: Dhaka's air is never quite clear. */
+function Dust({ heads }: { heads: { x: number; z: number }[] }) {
+  const per = 20;
+  const ref = useRef<THREE.Points>(null);
+  const glow = useMemo(() => glowTexture("#ffe2b0"), []);
+  const seeds = useMemo(() => {
+    const rand = seeded(57);
+    return heads.flatMap((h) =>
+      Array.from({ length: per }, () => ({ x: h.x, z: h.z, a: rand() * Math.PI * 2, r: Math.sqrt(rand()) * 2.4, y: 0.6 + rand() * 6.4, s: 0.2 + rand() * 0.5 })),
+    );
+  }, [heads]);
+  const initial = useMemo(() => new Float32Array(seeds.length * 3), [seeds]);
+  useFrame(({ clock }) => {
+    const attr = ref.current?.geometry.attributes.position;
+    if (!attr) return;
+    const pos = attr.array as Float32Array;
+    const t = clock.elapsedTime;
+    seeds.forEach((d, i) => {
+      const a = d.a + t * 0.05 * d.s;
+      // Wider lower down, like the cone of light itself.
+      const spread = d.r * (0.35 + (7.4 - d.y) / 7.4);
+      pos[i * 3] = d.x + Math.cos(a) * spread;
+      pos[i * 3 + 1] = d.y + Math.sin(t * 0.3 * d.s + i) * 0.25;
+      pos[i * 3 + 2] = d.z + Math.sin(a) * spread;
+    });
+    attr.needsUpdate = true;
+  });
+  return (
+    <points ref={ref}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[initial, 3]} />
+      </bufferGeometry>
+      <pointsMaterial map={glow} size={0.09} transparent opacity={0.55} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+    </points>
   );
 }
 
@@ -395,6 +433,8 @@ const PROBES = [0.85, 0, -0.85];
 
 /** Riding: input, a little physics, collisions, arriving at places, and the camera. */
 function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
+  // Auto-riding: how long it has been stuck, and how long it is backing out.
+  const unstick = useRef({ slow: 0, reverse: 0, side: 1 });
   const look = useMemo(() => new THREE.Vector3(), []);
   const crane = useMemo(() => ({ pos: new THREE.Vector3(), look: new THREE.Vector3(), follow: new THREE.Vector3() }), []);
 
@@ -421,6 +461,33 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
       const diff = Math.atan2(Math.sin(want - rider.heading), Math.cos(want - rider.heading));
       steer = THREE.MathUtils.clamp(diff * 2.2, -1, 1);
       throttle = rider.route.length <= 1 && dist < 8 ? 0.35 : Math.abs(diff) > 1.2 ? 0.4 : 1;
+      // Look ahead: steer round anything solid in the way (lamp posts, props, people, traffic).
+      const fx = Math.sin(rider.heading);
+      const fz = Math.cos(rider.heading);
+      const px = rider.x + fx * 2.2;
+      const pz = rider.z + fz * 2.2;
+      for (const list of [SOLIDS, TRAFFIC_BODIES, PEOPLE_BODIES]) {
+        const r = pushOut(px, pz, 0.9, list);
+        if (!r.hit) continue;
+        // Which side the obstacle pushes toward: turn that way.
+        const side = fx * (r.z - pz) - fz * (r.x - px);
+        steer = THREE.MathUtils.clamp(steer + (side > 0 ? -1.2 : 1.2), -1, 1);
+        throttle = Math.min(throttle, 0.6);
+      }
+      // Stuck anyway: back out with the wheel turned, then try again.
+      const u = unstick.current;
+      if (u.reverse > 0) {
+        u.reverse -= dt;
+        throttle = -1;
+        steer = u.side;
+      } else if (Math.abs(rider.speed) < 0.6) {
+        u.slow += dt;
+        if (u.slow > 1.1) {
+          u.slow = 0;
+          u.reverse = 0.8;
+          u.side = -Math.sign(diff || 1);
+        }
+      } else u.slow = 0;
     }
 
     // Speed: pedal power, drag, and a gentle brake when nothing is pressed.

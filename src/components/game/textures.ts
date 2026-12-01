@@ -282,3 +282,46 @@ export function shadowTexture() {
   ctx.fillRect(0, 0, 128, 128);
   return finish(c);
 }
+
+/** A paper poster pasted on a wall, as on every wall in Dhaka: a coloured sheet, a Bangla
+ * headline, a line under it and a phone number, slightly torn at one corner. */
+export function posterTexture(headline: string, line: string, paper: string, ink: string, seed: number) {
+  const w = 256;
+  const h = 360;
+  const { c, ctx } = canvas(w, h);
+  ctx.fillStyle = paper;
+  ctx.fillRect(0, 0, w, h);
+  // Paper grain and a water stain.
+  const rand = seeded(seed);
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle = `rgba(0,0,0,${rand() * 0.06})`;
+    ctx.fillRect(rand() * w, rand() * h, 2, 2);
+  }
+  ctx.fillStyle = "rgba(90,60,20,0.12)";
+  ctx.beginPath();
+  ctx.ellipse(w * (0.3 + rand() * 0.4), h * 0.8, 70, 40, rand(), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = ink;
+  ctx.textAlign = "center";
+  let size = 64;
+  ctx.font = `700 ${size}px ${families.bangla}`;
+  while (ctx.measureText(headline).width > w - 24 && size > 24) {
+    size -= 4;
+    ctx.font = `700 ${size}px ${families.bangla}`;
+  }
+  ctx.fillText(headline, w / 2, 110);
+  ctx.font = `600 26px ${families.bangla}`;
+  ctx.fillText(line, w / 2, 175);
+  ctx.fillRect(40, 200, w - 80, 3);
+  ctx.font = `600 30px ${families.mono}`;
+  ctx.fillText(`01${Math.floor(rand() * 9 + 1)}${String(Math.floor(rand() * 1e8)).padStart(8, "0")}`, w / 2, 260);
+  // A torn corner.
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.beginPath();
+  ctx.moveTo(w, h);
+  ctx.lineTo(w - 50 - rand() * 30, h);
+  ctx.lineTo(w, h - 40 - rand() * 30);
+  ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
+  return finish(c);
+}

@@ -7,7 +7,7 @@ import Hud, { ringBell } from "./Hud";
 import { PEOPLE_BODIES } from "./People";
 import { preloadFirstModels } from "./Models";
 import { guessTier, startTier } from "./quality";
-import Scene, { type SceneEvents } from "./Scene";
+import Scene, { routeTo, type SceneEvents } from "./Scene";
 import { getUi, input, photo, rider, setOnUnlock, setUi } from "./state";
 import { prepareFonts } from "./textures";
 
@@ -79,7 +79,7 @@ export default function Game({ onReady, onSite }: { onReady: () => void; onSite:
 
   useEffect(() => {
     // Development aid: ?photo exposes the camera and rider to scripts taking screenshots.
-    if (new URLSearchParams(window.location.search).has("photo")) Object.assign(window, { __photo: { photo, rider, getUi, setUi, audioState, people: PEOPLE_BODIES } });
+    if (new URLSearchParams(window.location.search).has("photo")) Object.assign(window, { __photo: { photo, rider, getUi, setUi, audioState, people: PEOPLE_BODIES, routeTo } });
     // Sound belongs to the street: a hidden tab pauses it, leaving the street stops it.
     const onVisibility = () => pauseAudio(document.hidden);
     document.addEventListener("visibilitychange", onVisibility);

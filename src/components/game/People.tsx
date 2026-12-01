@@ -57,6 +57,18 @@ class Person {
   mixer: THREE.AnimationMixer;
   actions = new Map<Clip, THREE.AnimationAction>();
   current: Clip | null = null;
+  /** Time not yet given to the mixer: people far away are animated every third frame. */
+  owed = 0;
+  frame = 0;
+  /** Advance the animation; far from the rickshaw, only now and then, with the time saved up. */
+  tick(dt: number) {
+    this.owed += dt;
+    const far = Math.hypot(this.root.position.x - rider.x, this.root.position.z - rider.z) > 25;
+    this.frame = (this.frame + 1) % 3;
+    if (far && this.frame !== 0) return;
+    this.mixer.update(this.owed);
+    this.owed = 0;
+  }
   constructor(assets: Assets, public who: Who, tint?: THREE.ColorRepresentation) {
     const body = cloneSkinned(assets.bodies[who].scene);
     body.traverse((o) => {
@@ -194,11 +206,11 @@ function stepCrowd(crowd: CrowdState, dt: number) {
     if (walk) walk.timeScale = w.speed / WALK_SPEED;
     w.person.root.position.set(here.x, 0, here.z);
     w.person.root.rotation.y = here.heading + (w.dir < 0 ? Math.PI : 0);
-    w.person.mixer.update(dt);
+    w.person.tick(dt);
     PEOPLE_BODIES.push({ x: here.x, z: here.z, r: 0.35 });
   }
   for (const person of crowd.still) {
-    person.mixer.update(dt);
+    person.tick(dt);
     PEOPLE_BODIES.push({ x: person.root.position.x, z: person.root.position.z, r: 0.35 });
   }
 }

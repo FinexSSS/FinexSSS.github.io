@@ -59,6 +59,15 @@ export function bell() {
   }
 }
 
+/** Another rickshaw's bell, further off and softer. */
+function farBell(volume: number) {
+  const v = Math.max(0, Math.min(1, volume));
+  for (const at of [0, 0.15]) {
+    tone(2200 + Math.random() * 300, at, 0.4, 0.05 * v, "sine", 3500);
+    tone(3300, at, 0.25, 0.02 * v, "sine", 3500);
+  }
+}
+
 /** Arriving at a project. */
 export function chime() {
   [659, 880, 1175].forEach((f, i) => tone(f, i * 0.09, 0.6, 0.08, "triangle"));
@@ -145,9 +154,13 @@ export function setCitySound(on: boolean) {
   distant = null;
   if (!on) return;
   const next = () => {
-    const kinds = ["cng", "car", "truck", "cng"] as const;
-    horn(kinds[Math.floor(Math.random() * kinds.length)], 0.12 + Math.random() * 0.12);
-    distant = setTimeout(next, 4000 + Math.random() * 9000);
+    // Somewhere out of sight: a horn, or another rickshaw's bell.
+    if (Math.random() < 0.4) farBell(0.25 + Math.random() * 0.35);
+    else {
+      const kinds = ["cng", "car", "truck", "cng"] as const;
+      horn(kinds[Math.floor(Math.random() * kinds.length)], 0.12 + Math.random() * 0.12);
+    }
+    distant = setTimeout(next, 3000 + Math.random() * 8000);
   };
   distant = setTimeout(next, 3000);
 }
