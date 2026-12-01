@@ -176,6 +176,30 @@ export const SHOP = {
     chair: { x: 8.9, z: 1.0, turn: -0.9 },
   },
   phone: { counter: { x: 2.2, z: 1.15, w: 2.2, d: 0.6, h: 1.0 } },
+  rent: { desk: { x: 4.2, z: 1.0, w: 1.2, d: 0.6 }, chair: { x: 4.2, z: 0.35, turn: 0 }, drum: { x: 5.6, z: 0.45 } },
+  paint: {
+    tins: { x: 1.6, z: 0.35 },
+    boards: [
+      { x: -1.3, z: 0.18 },
+      { x: 0.4, z: 0.18 },
+      { x: -8.2, z: 0.25 },
+    ],
+  },
+  office: {
+    screen: { x: -4.6, y: 2.2 },
+    plants: [
+      { x: -2.1, z: 0.4 },
+      { x: 2.1, z: 0.4 },
+    ],
+  },
+  gate: {
+    pillars: [
+      { x: -2.0, z: 0.45 },
+      { x: 2.0, z: 0.45 },
+    ],
+    notice: { x: -4.6, z: 1.3, w: 2.2 },
+    flask: { x: 3.9, z: 1.4 },
+  },
 };
 
 /**

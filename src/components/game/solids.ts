@@ -103,9 +103,21 @@ function propsOf(p: Place): Solid[] {
         localBox(p, SHOP.phone.counter.x, front + SHOP.phone.counter.z, SHOP.phone.counter.w + 0.1, SHOP.phone.counter.d + 0.1),
       ];
     case "office":
-      return [localCircle(p, 4.3, front + 1.05, 0.42)];
+      return [localCircle(p, 4.3, front + 1.05, 0.42), ...SHOP.office.plants.map((pl) => localCircle(p, pl.x, front + pl.z, 0.4))];
+    case "university": {
+      const { pillars, notice, flask } = SHOP.gate;
+      return [
+        ...pillars.map((pl) => localBox(p, pl.x, front + pl.z, 0.55, 0.55)),
+        localBox(p, notice.x, front + notice.z, notice.w, 0.25),
+        localCircle(p, flask.x, front + flask.z, 0.3),
+      ];
+    }
     case "painter":
-      return [localCircle(p, 5.5, front + 2.2, 0.9), localCircle(p, 8, front + 2.2, 0.9)];
+      return [
+        localCircle(p, 5.5, front + 2.2, 0.9),
+        localCircle(p, 8, front + 2.2, 0.9),
+        localBox(p, SHOP.paint.tins.x + 0.45, front + SHOP.paint.tins.z + 0.25, 1.4, 0.9),
+      ];
     case "depot": {
       const { counter, copier, reams } = SHOP.copy;
       return [
@@ -120,6 +132,9 @@ function propsOf(p: Place): Solid[] {
         localBox(p, 1.5, front + 3.6, 2.1, 4.8, -0.1),
         localCircle(p, 7.2, front + 2, 0.4),
         localCircle(p, 8.4, front + 0.35, 0.35),
+        localBox(p, SHOP.rent.desk.x, front + SHOP.rent.desk.z, SHOP.rent.desk.w + 0.1, SHOP.rent.desk.d + 0.1),
+        localCircle(p, SHOP.rent.chair.x, front + SHOP.rent.chair.z, 0.4),
+        localCircle(p, SHOP.rent.drum.x, front + SHOP.rent.drum.z, 0.32),
       ];
     case "archive": {
       const { tables, shelf, chair } = SHOP.books;

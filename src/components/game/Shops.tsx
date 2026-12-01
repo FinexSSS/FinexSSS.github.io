@@ -13,7 +13,7 @@ import * as THREE from "three";
 
 import { type Item, LightPool, Many } from "./Bits";
 import { Placed } from "./Models";
-import { boardTexture, glowTexture, seeded } from "./textures";
+import { boardTexture, glowTexture, rickshawArtTexture, seeded } from "./textures";
 import { type Place, SHOP } from "./world";
 
 const unit = {
@@ -277,6 +277,206 @@ export function PhoneCounter({ place }: { place: Place }) {
         <spriteMaterial map={lamp} transparent opacity={0.7} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </sprite>
       <LightPool x={counter.x} z={counter.z + 1.1} size={4} colour="#ffe2a8" opacity={0.45} />
+    </group>
+  );
+}
+
+/**
+ * RoadLedger: the rent-a-car desk at the garage door, the hire ledger open on it, a board with
+ * the rates, an oil drum by the wall. (The cars and tyres are in Places.tsx.)
+ */
+export function RentDesk({ place }: { place: Place }) {
+  const { desk, chair, drum } = SHOP.rent;
+  const board = useMemo(() => boardTexture("রেন্ট-এ-কার", "গাড়ি ভাড়া · দিন / ঘণ্টা", "#fffbe8", "#8a1c1c", "#1d4e89"), []);
+  return (
+    <group position={[0, 0, place.d / 2]}>
+      <group position={[desk.x, 0, desk.z]}>
+        <mesh position={[0, 0.74, 0]} scale={[desk.w, 0.04, desk.d]} geometry={unit.box}>
+          <meshStandardMaterial color="#6e4f30" roughness={0.85} />
+        </mesh>
+        <mesh position={[0, 0.37, desk.d / 2 - 0.02]} scale={[desk.w, 0.7, 0.03]} geometry={unit.box}>
+          <meshStandardMaterial color="#4a3320" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, 0.4, desk.d / 2 + 0.002]}>
+          <planeGeometry args={[desk.w * 0.9, desk.w * 0.9 * 0.3125]} />
+          <meshStandardMaterial map={board} roughness={0.8} emissiveMap={board} emissive="#ffffff" emissiveIntensity={0.2} />
+        </mesh>
+        {/* The ledger, open: two pages. */}
+        {[-1, 1].map((side) => (
+          <mesh key={side} position={[side * 0.13, 0.775, 0.02]} rotation={[-Math.PI / 2, 0, side * 0.06]} scale={[0.25, 0.34, 1]} geometry={unit.plane}>
+            <meshStandardMaterial color="#f3ead2" roughness={0.9} emissive="#3a3020" emissiveIntensity={0.15} />
+          </mesh>
+        ))}
+        <mesh position={[0.42, 0.77, -0.1]} scale={[0.09, 0.015, 0.14]} geometry={unit.box}>
+          <meshStandardMaterial color="#2b2f33" />
+        </mesh>
+      </group>
+      <mesh position={[drum.x, 0.45, drum.z]} scale={[0.29, 0.9, 0.29]} geometry={unit.cylinder}>
+        <meshStandardMaterial color="#2a5d8f" metalness={0.4} roughness={0.55} />
+      </mesh>
+      <TubeLight x={desk.x} y={2.5} z={0.9} length={1.0} colour="#fff1d6" />
+      <Suspense fallback={null}>
+        <Placed name="chair" position={[chair.x, 0, chair.z]} turn={chair.turn} shadow={[0.7, 0.7]} />
+      </Suspense>
+    </group>
+  );
+}
+
+const TINS = ["#e63946", "#ffd23f", "#2a9d8f", "#3d7fff", "#f4f1ea", "#1b1b1b", "#ff7a6b"];
+
+/**
+ * jukto: the sign painter's yard. Tins of paint and a jar of brushes on the ground, finished
+ * boards of conjunct letters leaning on the wall, a rickshaw panel half done. (The big letter on
+ * the wall and the easels are in Places.tsx.)
+ */
+export function PaintYard({ place }: { place: Place }) {
+  const { tins, boards } = SHOP.paint;
+  const art = useMemo(() => rickshawArtTexture(), []);
+  const signs = useMemo(
+    () => [
+      boardTexture("যুক্তাক্ষর", "ক্ষ · জ্ঞ · ন্ত · ঙ্গ", "#fff4d6", "#3d2f4f", "#ff7a6b"),
+      boardTexture("স্বাগতম", "হাতে আঁকা সাইনবোর্ড", "#e8f6ff", "#1d4e89", "#ffd23f"),
+    ],
+    [],
+  );
+  const items = useMemo(() => {
+    const rand = seeded(71);
+    return Array.from({ length: 9 }, (_, i): Item => ({
+      p: [tins.x + (i % 3) * 0.3 + (rand() - 0.5) * 0.05, 0.11, tins.z + Math.floor(i / 3) * 0.28],
+      s: [0.11, 0.22, 0.11],
+      c: TINS[i % TINS.length],
+    }));
+  }, [tins]);
+  return (
+    <group position={[0, 0, place.d / 2]}>
+      <Many geometry={unit.cylinder} material={plain} items={items} />
+      {/* Brushes standing in a jar. */}
+      <mesh position={[tins.x + 1.0, 0.1, tins.z + 0.1]} scale={[0.07, 0.2, 0.07]} geometry={unit.cylinder} material={glass} />
+      {[-0.03, 0, 0.03].map((dx, i) => (
+        <mesh key={i} position={[tins.x + 1.0 + dx, 0.27, tins.z + 0.1]} rotation={[0, 0, dx * 4]} scale={[0.008, 0.32, 0.008]} geometry={unit.cylinder}>
+          <meshStandardMaterial color="#8b5a2b" />
+        </mesh>
+      ))}
+      {/* Boards leaning on the wall: two signs of conjuncts, one rickshaw panel. */}
+      {boards.map((b, i) => (
+        <mesh key={i} position={[b.x, 0.62, b.z]} rotation={[-0.18, 0, 0]}>
+          <planeGeometry args={[1.6, i === 2 ? 0.8 : 0.5]} />
+          <meshStandardMaterial map={i === 2 ? art : signs[i]} roughness={0.8} emissiveMap={i === 2 ? art : signs[i]} emissive="#ffffff" emissiveIntensity={0.22} />
+        </mesh>
+      ))}
+      <TubeLight x={4.5} y={2.6} z={1.2} length={1.2} colour="#fff6e0" />
+    </group>
+  );
+}
+
+/**
+ * StartSmart: a startup's door, with two plants and a screen on the wall where the planning
+ * figures keep moving. (The night guard and his chair are in People.tsx and Places.tsx.)
+ */
+export function OfficeFront({ place }: { place: Place }) {
+  const { screen, plants } = SHOP.office;
+  const bars = useRef<THREE.InstancedMesh>(null);
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), q: new THREE.Quaternion(), p: new THREE.Vector3(), s: new THREE.Vector3() }), []);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    const mesh = bars.current;
+    if (!mesh) return;
+    for (let i = 0; i < 6; i++) {
+      const v = 0.25 + i * 0.17 + Math.sin(t * 0.9 + i * 1.3) * 0.08;
+      tmp.p.set(-1.1 + i * 0.44, -0.62 + v / 2, 0.02);
+      mesh.setMatrixAt(i, tmp.m.compose(tmp.p, tmp.q, tmp.s.set(0.3, v, 0.02)));
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  });
+  return (
+    <group position={[0, 0, place.d / 2]}>
+      <group position={[screen.x, screen.y, 0.06]}>
+        <mesh scale={[3.0, 1.7, 0.06]} geometry={unit.box}>
+          <meshStandardMaterial color="#0d141c" roughness={0.3} metalness={0.3} />
+        </mesh>
+        <mesh position={[0, 0, 0.032]} scale={[2.8, 1.5, 1]} geometry={unit.plane}>
+          <meshBasicMaterial color="#0f2533" toneMapped={false} />
+        </mesh>
+        <mesh position={[0, -0.63, 0.04]} scale={[2.6, 0.012, 1]} geometry={unit.plane} material={lit} />
+        <instancedMesh ref={bars} args={[unit.box, undefined, 6]} position={[0, 0, 0.04]}>
+          <meshBasicMaterial color="#5fe0ff" toneMapped={false} />
+        </instancedMesh>
+      </group>
+      {plants.map((pl, i) => (
+        <group key={i} position={[pl.x, 0, pl.z]}>
+          <mesh position={[0, 0.25, 0]} scale={[0.22, 0.5, 0.22]} geometry={unit.cylinder}>
+            <meshStandardMaterial color="#d9d4cb" roughness={0.6} />
+          </mesh>
+          <mesh position={[0, 0.85, 0]} scale={[0.42, 0.55, 0.42]}>
+            <icosahedronGeometry args={[1, 0]} />
+            <meshStandardMaterial color="#2f6b3a" roughness={0.9} flatShading />
+          </mesh>
+        </group>
+      ))}
+      <LightPool x={0} z={1.4} size={6} colour="#d8f0ff" opacity={0.35} />
+    </group>
+  );
+}
+
+/**
+ * The university's gate: two pillars and a beam with the gate's name, a notice board crowded with
+ * papers, and a man selling cha from a flask (the students are in People.tsx).
+ */
+export function UniversityGate({ place }: { place: Place }) {
+  const { pillars, notice, flask } = SHOP.gate;
+  const name = useMemo(() => boardTexture("প্রধান ফটক", "ছাত্র উপদেশ কেন্দ্র", "#f3ead7", "#5b4a3a", "#8c4a2f"), []);
+  const papers = useMemo(() => {
+    const rand = seeded(83);
+    const COLOURS = ["#fffdf5", "#fff1a8", "#cfe8ff", "#ffd1dc", "#e2f7d4"];
+    return Array.from({ length: 16 }, (_, i): Item => ({
+      p: [-notice.w / 2 + 0.25 + (i % 6) * ((notice.w - 0.5) / 5) + (rand() - 0.5) * 0.08, 1.35 + Math.floor(i / 6) * 0.32 + (rand() - 0.5) * 0.06, 0.035],
+      s: [0.21, 0.27, 1],
+      r: [0, 0, (rand() - 0.5) * 0.25],
+      c: COLOURS[Math.floor(rand() * COLOURS.length)],
+    }));
+  }, [notice.w]);
+  const beamY = 3.1;
+  return (
+    <group position={[0, 0, place.d / 2]}>
+      {pillars.map((pl, i) => (
+        <mesh key={i} position={[pl.x, beamY / 2, pl.z]} scale={[0.5, beamY, 0.5]} geometry={unit.box}>
+          <meshStandardMaterial color="#b9a587" roughness={0.9} />
+        </mesh>
+      ))}
+      <mesh position={[0, beamY + 0.2, pillars[0].z]} scale={[pillars[1].x - pillars[0].x + 0.7, 0.45, 0.5]} geometry={unit.box}>
+        <meshStandardMaterial color="#9c8a6d" roughness={0.9} />
+      </mesh>
+      <mesh position={[0, beamY + 0.2, pillars[0].z + 0.26]}>
+        <planeGeometry args={[2.6, 0.42]} />
+        <meshStandardMaterial map={name} roughness={0.8} emissiveMap={name} emissive="#ffffff" emissiveIntensity={0.35} />
+      </mesh>
+      {/* The notice board on its legs. */}
+      <group position={[notice.x, 0, notice.z]}>
+        <mesh position={[0, 1.65, 0]} scale={[notice.w, 1.1, 0.06]} geometry={unit.box}>
+          <meshStandardMaterial color="#a8754a" roughness={1} />
+        </mesh>
+        {[-1, 1].map((sx) => (
+          <mesh key={sx} position={[(sx * notice.w) / 2.3, 0.6, 0]} scale={[0.06, 1.2, 0.06]} geometry={unit.box}>
+            <meshStandardMaterial color="#4a3320" />
+          </mesh>
+        ))}
+        <Many geometry={unit.plane} material={plain} items={papers} />
+      </group>
+      {/* The cha seller's flask and cups on a little stool. */}
+      <group position={[flask.x, 0, flask.z]}>
+        <mesh position={[0, 0.22, 0]} scale={[0.3, 0.44, 0.3]} geometry={unit.box}>
+          <meshStandardMaterial color="#7d5a36" roughness={0.9} />
+        </mesh>
+        <mesh position={[-0.05, 0.6, 0]} scale={[0.08, 0.32, 0.08]} geometry={unit.cylinder}>
+          <meshStandardMaterial color="#b0b6bc" metalness={0.7} roughness={0.3} />
+        </mesh>
+        {[0.07, 0.12].map((dx, i) => (
+          <mesh key={i} position={[dx, 0.48, 0.05 * i]} scale={[0.035, 0.07, 0.035]} geometry={unit.cylinder}>
+            <meshStandardMaterial color="#f4efe6" />
+          </mesh>
+        ))}
+      </group>
+      <LightPool x={0} z={1.6} size={7} colour="#ffd9a0" opacity={0.3} />
     </group>
   );
 }

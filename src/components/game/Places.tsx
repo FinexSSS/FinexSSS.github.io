@@ -6,7 +6,7 @@ import * as THREE from "three";
 
 import { Fire, type Item, LightPool, Many, Steam } from "./Bits";
 import { Placed } from "./Models";
-import { BookStall, CopyShop, PhoneCounter } from "./Shops";
+import { BookStall, CopyShop, OfficeFront, PaintYard, PhoneCounter, RentDesk, UniversityGate } from "./Shops";
 import { type SurfaceName, useSurface } from "./Surfaces";
 
 import {
@@ -409,6 +409,7 @@ function Painter({ place }: { place: Place }) {
           </mesh>
         </group>
       ))}
+      <PaintYard place={place} />
     </group>
   );
 }
@@ -460,6 +461,7 @@ function Garage({ place }: { place: Place }) {
         ))}
         <Placed name="tyre" position={[8.4, 0, place.d / 2 + 0.35]} turn={0.15} />
       </Suspense>
+      <RentDesk place={place} />
     </group>
   );
 }
@@ -477,62 +479,52 @@ function University({ place }: { place: Place }) {
     if (hour.current) hour.current.rotation.z = -(h / 12) * Math.PI * 2;
   });
   return (
-    <group position={[0, place.h, 0]}>
-      <mesh position={[0, 3, 0]}>
-        <boxGeometry args={[4, 6, 4]} />
-        <meshStandardMaterial color="#6b5a46" roughness={0.9} />
-      </mesh>
-      <mesh position={[0, 6.6, 0]}>
-        <coneGeometry args={[3, 2.4, 4]} />
-        <meshStandardMaterial color="#3a2f26" />
-      </mesh>
-      <group position={[0, 3.6, 2.03]}>
-        <mesh>
-          <circleGeometry args={[1.4, 32]} />
-          <meshBasicMaterial color="#fff6dc" toneMapped={false} />
+    <>
+      <UniversityGate place={place} />
+      <group position={[0, place.h, 0]}>
+        <mesh position={[0, 3, 0]}>
+          <boxGeometry args={[4, 6, 4]} />
+          <meshStandardMaterial color="#6b5a46" roughness={0.9} />
         </mesh>
-        <group ref={hour}>
-          <mesh position={[0, 0.35, 0.01]}>
-            <boxGeometry args={[0.12, 0.7, 0.02]} />
-            <meshBasicMaterial color="#222" />
+        <mesh position={[0, 6.6, 0]}>
+          <coneGeometry args={[3, 2.4, 4]} />
+          <meshStandardMaterial color="#3a2f26" />
+        </mesh>
+        <group position={[0, 3.6, 2.03]}>
+          <mesh>
+            <circleGeometry args={[1.4, 32]} />
+            <meshBasicMaterial color="#fff6dc" toneMapped={false} />
           </mesh>
-        </group>
-        <group ref={minute}>
-          <mesh position={[0, 0.55, 0.02]}>
-            <boxGeometry args={[0.07, 1.1, 0.02]} />
-            <meshBasicMaterial color="#222" />
-          </mesh>
+          <group ref={hour}>
+            <mesh position={[0, 0.35, 0.01]}>
+              <boxGeometry args={[0.12, 0.7, 0.02]} />
+              <meshBasicMaterial color="#222" />
+            </mesh>
+          </group>
+          <group ref={minute}>
+            <mesh position={[0, 0.55, 0.02]}>
+              <boxGeometry args={[0.07, 1.1, 0.02]} />
+              <meshBasicMaterial color="#222" />
+            </mesh>
+          </group>
         </group>
       </group>
-    </group>
+    </>
   );
 }
 
 /** StartSmart: a glass office with a neon bar chart that keeps growing. */
 function Office({ place }: { place: Place }) {
-  const bars = useRef<(THREE.Mesh | null)[]>([]);
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
-    bars.current.forEach((b, i) => {
-      if (!b) return;
-      const v = 0.6 + i * 0.55 + Math.sin(t * 0.9 + i) * 0.25;
-      b.scale.y = v;
-      b.position.y = 1.2 + v / 2;
-    });
-  });
   return (
-    <group position={[0, 0, place.d / 2 + 0.1]}>
-      {[0, 1, 2, 3, 4].map((i) => (
-        <mesh key={i} ref={(el) => void (bars.current[i] = el)} position={[-3 + i * 1.5, 2, 0]}>
-          <boxGeometry args={[0.9, 1, 0.1]} />
-          <meshBasicMaterial color="#5fe0ff" toneMapped={false} />
-        </mesh>
-      ))}
+    <>
+      <OfficeFront place={place} />
       {/* The night guard's chair by the door. */}
-      <Suspense fallback={null}>
-        <Placed name="chair" position={[4.3, 0, 0.95]} turn={-0.3} shadow={[0.7, 0.7]} />
-      </Suspense>
-    </group>
+      <group position={[0, 0, place.d / 2 + 0.1]}>
+        <Suspense fallback={null}>
+          <Placed name="chair" position={[4.3, 0, 0.95]} turn={-0.3} shadow={[0.7, 0.7]} />
+        </Suspense>
+      </group>
+    </>
   );
 }
 

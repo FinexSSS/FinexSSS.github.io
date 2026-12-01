@@ -279,6 +279,8 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     // At the copy shop someone copies; at the book stall someone looks through a pile.
     at("depot", { x: SHOP.copy.copier.x, z: SHOP.copy.copier.z + 0.95, turn: Math.PI }, pickOf("m15"), "worktable");
     at("archive", { x: SHOP.books.tables[0].x + 0.4, z: SHOP.books.tables[0].z + 0.95, turn: Math.PI }, pickOf("m17"), "worktable");
+    // The cha seller with his flask at the university gate.
+    at("university", { x: SHOP.gate.flask.x + 0.55, z: SHOP.gate.flask.z - 0.1, turn: -0.4 }, pickOf("m05"), "talk");
     // The pitha seller on her crate by the stoves, the fuchka-wala behind his cart.
     near(VENDORS.pitha, -1.0, -0.5, 0.5, pickOf("f11"), "sit");
     near(VENDORS.fuchka, 0, -0.62, 0, pickOf("m04"), "work");
@@ -291,6 +293,9 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     at("repair", { x: -6, z: 1.6, turn: 0.5 }, pickOf("f11"), "sit");
     at("school", { x: 7.45, z: 3.4, turn: -1.34 }, pickOf("m05"), "talk");
     at("stall", STALL.chairSitter, pickOf("f06"), "sit");
+    // The rent-a-car man at his desk; a student reading the notices at the university gate.
+    at("garage", SHOP.rent.chair, pickOf("m15"), "sit");
+    at("university", { x: SHOP.gate.notice.x + 0.3, z: SHOP.gate.notice.z + 0.75, turn: Math.PI }, pickOf("f11"), "idle");
     at("school", { x: 3.7, z: 4.28, turn: Math.PI - 0.05 }, pickOf("f06"), "sit");
     at("garage", { x: -3.5, z: 3.1, turn: -Math.PI / 2 }, pickOf("m04"), "worktable");
     at("office", { x: 4.3, z: 1.05, turn: -0.3 }, pickOf("m17"), "sit");
