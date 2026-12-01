@@ -5,7 +5,7 @@ import { Suspense, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { ContactShadow, RealRickshaw, WHEEL_RADIUS } from "./Models";
-import { LightPool } from "./Places";
+import { LightPool } from "./Bits";
 import { initialTier, settingsFor } from "./quality";
 import { photo, rider } from "./state";
 import { checksTexture, glowTexture, rickshawArtTexture } from "./textures";

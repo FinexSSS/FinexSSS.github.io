@@ -1,0 +1,282 @@
+"use client";
+
+/**
+ * Shop fronts as they are in Dhaka, each with the things its people work with (the people are in
+ * People.tsx; solids.ts makes the same things solid): a photocopy and binding shop, a book stall,
+ * a mobile servicing counter. Positions are measured from the shop's wall: x along it, z out to
+ * the road (see SHOP in world.ts).
+ */
+
+import { useFrame } from "@react-three/fiber";
+import { Suspense, useMemo, useRef } from "react";
+import * as THREE from "three";
+
+import { type Item, LightPool, Many } from "./Bits";
+import { Placed } from "./Models";
+import { boardTexture, glowTexture, seeded } from "./textures";
+import { type Place, SHOP } from "./world";
+
+const unit = {
+  box: new THREE.BoxGeometry(1, 1, 1),
+  cylinder: new THREE.CylinderGeometry(1, 1, 1, 12),
+  plane: new THREE.PlaneGeometry(1, 1),
+};
+const plain = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.75 });
+const lit = new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false });
+const glass = new THREE.MeshStandardMaterial({ color: "#dcefff", transparent: true, opacity: 0.2, roughness: 0.05, depthWrite: false });
+
+/** A wooden counter with a lighter top and a painted board on its front. */
+function Counter({ x, z, w, d, h, board }: { x: number; z: number; w: number; d: number; h: number; board: THREE.Texture }) {
+  return (
+    <group position={[x, 0, z]}>
+      <mesh position={[0, h / 2 - 0.02, 0]} scale={[w, h - 0.04, d]} geometry={unit.box}>
+        <meshStandardMaterial color="#5a3a22" roughness={0.9} />
+      </mesh>
+      <mesh position={[0, h - 0.02, 0.02]} scale={[w + 0.1, 0.05, d + 0.08]} geometry={unit.box}>
+        <meshStandardMaterial color="#8b6a45" roughness={0.8} />
+      </mesh>
+      <mesh position={[0, h * 0.5, d / 2 + 0.011]}>
+        <planeGeometry args={[w * 0.84, w * 0.84 * 0.3125]} />
+        <meshStandardMaterial map={board} roughness={0.8} emissiveMap={board} emissive="#ffffff" emissiveIntensity={0.18} />
+      </mesh>
+    </group>
+  );
+}
+
+/** A bare tube light (or bulb) and the pool of light it throws. */
+function TubeLight({ x, y, z, length = 1.2, colour = "#e8f4ff" }: { x: number; y: number; z: number; length?: number; colour?: string }) {
+  const glow = useMemo(() => glowTexture(colour), [colour]);
+  return (
+    <group>
+      <mesh position={[x, y, z]} rotation={[0, 0, Math.PI / 2]} scale={[0.025, length, 0.025]} geometry={unit.cylinder} material={lit} />
+      <sprite position={[x, y, z + 0.02]} scale={[length * 2, 0.7, 1]}>
+        <spriteMaterial map={glow} transparent opacity={0.55} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </sprite>
+      <LightPool x={x} z={z + 0.4} size={length * 6} colour={colour} opacity={0.38} />
+    </group>
+  );
+}
+
+const SHEETS = 6;
+
+/**
+ * HyperCopy: a photocopy, print and binding shop, as round every university in Dhaka and all
+ * along Nilkhet. The copier's scan light sweeps and copies fly out into its tray, one after
+ * another, as fast as it can go.
+ */
+export function CopyShop({ place }: { place: Place }) {
+  const { counter, copier, reams } = SHOP.copy;
+  const board = useMemo(() => boardTexture("ফটোকপি · প্রিন্ট", "বাঁধাই · কম্পোজ · স্পাইরাল", "#f4fbff", "#0b5394", "#e0a800"), []);
+  const scan = useRef<THREE.Mesh>(null);
+  const sheets = useRef<THREE.InstancedMesh>(null);
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), p: new THREE.Vector3(), s: new THREE.Vector3(0.21, 0.3, 1) }), []);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    if (scan.current) scan.current.position.x = Math.sin(t * 5) * 0.45;
+    const mesh = sheets.current;
+    if (!mesh) return;
+    for (let i = 0; i < SHEETS; i++) {
+      // Each copy slides out of the machine and drops into the tray.
+      const k = (t * 1.4 + i / SHEETS) % 1;
+      tmp.p.set(copier.w / 2 + k * 0.42, 0.66 + Math.sin(k * Math.PI) * 0.08 - k * 0.07, 0);
+      tmp.q.setFromEuler(tmp.e.set(-Math.PI / 2, 0, -0.15 + k * 0.15));
+      mesh.setMatrixAt(i, tmp.m.compose(tmp.p, tmp.q, tmp.s));
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  });
+  const items = useMemo(() => {
+    const rand = seeded(41);
+    return {
+      // Reams of paper by the copier, and printed stacks on the counter.
+      paper: [
+        ...Array.from({ length: 12 }, (_, i): Item => ({
+          p: [(i % 2) * 0.36 - 0.18, 0.04 + Math.floor(i / 2) * 0.075, 0],
+          s: [0.33, 0.07, 0.23],
+          r: [0, (rand() - 0.5) * 0.15, 0],
+          c: i % 3 === 0 ? "#e9f1f7" : "#f6f3ea",
+        })),
+      ],
+      stacks: [0, 1, 2].map((i): Item => ({ p: [counter.x - 0.9 + i * 0.32, counter.h + 0.03 + i * 0.01, counter.z + 0.08], s: [0.22, 0.06 + i * 0.02, 0.3], c: "#f8f6f0" })),
+    };
+  }, [counter]);
+  return (
+    <group position={[0, 0, place.d / 2]}>
+      <TubeLight x={-0.6} y={2.55} z={1.5} length={1.4} />
+      <Counter {...counter} board={board} />
+      <Many geometry={unit.box} material={plain} items={items.stacks} />
+      {/* A spiral binding machine on the counter. */}
+      <mesh position={[counter.x + 0.85, counter.h + 0.07, counter.z - 0.05]} scale={[0.36, 0.12, 0.26]} geometry={unit.box}>
+        <meshStandardMaterial color="#1d2126" roughness={0.5} />
+      </mesh>
+      {/* The copier: a grey body, a dark lid with the scan light sweeping under it, a lit panel, a tray. */}
+      <group position={[copier.x, 0, copier.z]}>
+        <mesh position={[0, 0.42, 0]} scale={[copier.w, 0.84, copier.d]} geometry={unit.box}>
+          <meshStandardMaterial color="#d6d9dc" roughness={0.45} />
+        </mesh>
+        {[0.18, 0.42].map((y) => (
+          <mesh key={y} position={[0, y, copier.d / 2 + 0.003]} scale={[copier.w * 0.86, 0.008, 1]} geometry={unit.plane}>
+            <meshBasicMaterial color="#8a9096" />
+          </mesh>
+        ))}
+        <mesh position={[0, 0.9, 0]} scale={[copier.w, 0.1, copier.d]} geometry={unit.box}>
+          <meshStandardMaterial color="#4b5158" roughness={0.4} />
+        </mesh>
+        <mesh ref={scan} position={[0, 0.845, 0]} scale={[0.05, 0.015, copier.d * 0.85]} geometry={unit.box}>
+          <meshBasicMaterial color="#9dffc4" toneMapped={false} />
+        </mesh>
+        <mesh position={[copier.w * 0.3, 0.952, copier.d / 2 - 0.12]} rotation={[-0.5, 0, 0]} scale={[0.3, 0.14, 1]} geometry={unit.plane}>
+          <meshBasicMaterial color="#5fd0ff" toneMapped={false} />
+        </mesh>
+        <mesh position={[copier.w / 2 + 0.24, 0.58, 0]} rotation={[0, 0, -0.15]} scale={[0.5, 0.02, 0.36]} geometry={unit.box}>
+          <meshStandardMaterial color="#8d939a" roughness={0.5} />
+        </mesh>
+        <instancedMesh ref={sheets} args={[unit.plane, lit, SHEETS]} />
+      </group>
+      <group position={[reams.x, 0, reams.z]}>
+        <Many geometry={unit.box} material={plain} items={items.paper} />
+      </group>
+    </group>
+  );
+}
+
+const COVERS = ["#7b1e1e", "#1f3a6b", "#c08a2b", "#2f5d3a", "#e9dfc6", "#1b1b1b", "#8c4a2f", "#4b2a5e", "#b8b2a2"];
+const LABELS = ["#3ddc97", "#ffb020", "#ff5a4a", "#7cc8ff"];
+
+/**
+ * BanglaGuard: a book stall in the Nilkhet manner, new and second-hand books in piles on low
+ * tables and on a shelf against the wall, under a bare bulb. Some piles carry coloured slips, the
+ * way a labelled dataset carries its labels.
+ */
+export function BookStall({ place }: { place: Place }) {
+  const { tables, shelf, chair } = SHOP.books;
+  const board = useMemo(() => boardTexture("বই · নতুন ও পুরনো", "পাঠ্য · উপন্যাস · অভিধান", "#fff5dc", "#7b1e1e", "#2f5d3a"), []);
+  const bulb = useMemo(() => glowTexture("#ffd28a"), []);
+  const items = useMemo(() => {
+    const rand = seeded(57);
+    const books: Item[] = [];
+    const slips: Item[] = [];
+    for (const t of tables) {
+      for (let gx = 0; gx < Math.floor(t.w / 0.42); gx++) {
+        for (let gz = 0; gz < 2; gz++) {
+          const px = t.x - t.w / 2 + 0.24 + gx * 0.42;
+          const pz = t.z - 0.22 + gz * 0.44;
+          const n = 2 + Math.floor(rand() * 6);
+          let y = 0.72;
+          for (let k = 0; k < n; k++) {
+            const h = 0.025 + rand() * 0.035;
+            books.push({ p: [px + (rand() - 0.5) * 0.03, y + h / 2, pz], s: [0.24 + rand() * 0.08, h, 0.17 + rand() * 0.06], r: [0, (rand() - 0.5) * 0.3, 0], c: COVERS[Math.floor(rand() * COVERS.length)] });
+            y += h;
+          }
+          if (rand() < 0.45) slips.push({ p: [px + 0.08, y + 0.04, pz], s: [0.05, 0.09, 0.004], c: LABELS[Math.floor(rand() * LABELS.length)] });
+        }
+      }
+    }
+    // Spines on the shelf's four boards.
+    for (let row = 0; row < 4; row++) {
+      let x = shelf.x - shelf.w / 2 + 0.06;
+      while (x < shelf.x + shelf.w / 2 - 0.08) {
+        const w = 0.03 + rand() * 0.04;
+        const h = 0.2 + rand() * 0.12;
+        books.push({ p: [x + w / 2, 0.32 + row * 0.5 + h / 2, 0.24], s: [w, h, 0.2], r: [0, 0, rand() < 0.08 ? 0.25 : 0], c: COVERS[Math.floor(rand() * COVERS.length)] });
+        x += w + 0.004;
+      }
+    }
+    return { books, slips };
+  }, [tables, shelf]);
+  return (
+    <group position={[0, 0, place.d / 2]}>
+      {tables.map((t, i) => (
+        <group key={i} position={[t.x, 0, t.z]}>
+          <mesh position={[0, 0.69, 0]} scale={[t.w, 0.05, t.d]} geometry={unit.box}>
+            <meshStandardMaterial color="#6e4f30" roughness={0.9} />
+          </mesh>
+          {[-1, 1].map((sx) =>
+            [-1, 1].map((sz) => (
+              <mesh key={`${sx}${sz}`} position={[sx * (t.w / 2 - 0.08), 0.33, sz * (t.d / 2 - 0.08)]} scale={[0.05, 0.66, 0.05]} geometry={unit.box}>
+                <meshStandardMaterial color="#4a3320" roughness={0.9} />
+              </mesh>
+            )),
+          )}
+        </group>
+      ))}
+      {/* The shelf: a back, two sides and four boards. */}
+      <group position={[shelf.x, 0, 0]}>
+        <mesh position={[0, 1.15, 0.05]} scale={[shelf.w, 2.3, 0.04]} geometry={unit.box}>
+          <meshStandardMaterial color="#4a3320" roughness={0.9} />
+        </mesh>
+        {[0, 1, 2, 3].map((row) => (
+          <mesh key={row} position={[0, 0.3 + row * 0.5, 0.24]} scale={[shelf.w, 0.03, 0.42]} geometry={unit.box}>
+            <meshStandardMaterial color="#6e4f30" roughness={0.9} />
+          </mesh>
+        ))}
+        {[-1, 1].map((sx) => (
+          <mesh key={sx} position={[(sx * shelf.w) / 2, 1.15, 0.24]} scale={[0.04, 2.3, 0.44]} geometry={unit.box}>
+            <meshStandardMaterial color="#4a3320" roughness={0.9} />
+          </mesh>
+        ))}
+      </group>
+      <Many geometry={unit.box} material={plain} items={items.books} />
+      <Many geometry={unit.box} material={lit} items={items.slips} />
+      {/* The painted board leaning on the first table, and a bare bulb on its wire. */}
+      <mesh position={[tables[0].x - tables[0].w / 2 + 0.6, 0.42, tables[0].z + tables[0].d / 2 + 0.06]} rotation={[-0.12, 0, 0]}>
+        <planeGeometry args={[1.1, 0.34]} />
+        <meshStandardMaterial map={board} roughness={0.8} emissiveMap={board} emissive="#ffffff" emissiveIntensity={0.2} />
+      </mesh>
+      <mesh position={[(tables[0].x + tables[1].x) / 2, 2.7, 1.5]} scale={[0.006, 0.6, 0.006]} geometry={unit.box} material={plain} />
+      <mesh position={[(tables[0].x + tables[1].x) / 2, 2.38, 1.5]} scale={[0.05, 0.05, 0.05]} geometry={unit.cylinder}>
+        <meshBasicMaterial color="#fff1c9" toneMapped={false} />
+      </mesh>
+      <sprite position={[(tables[0].x + tables[1].x) / 2, 2.36, 1.5]} scale={[1.2, 1.2, 1.2]}>
+        <spriteMaterial map={bulb} transparent opacity={0.75} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </sprite>
+      <LightPool x={(tables[0].x + tables[1].x) / 2} z={1.8} size={7} colour="#ffcf86" opacity={0.42} />
+      <Suspense fallback={null}>
+        <Placed name="chair" position={[chair.x, 0, chair.z]} turn={chair.turn} shadow={[0.7, 0.7]} />
+      </Suspense>
+    </group>
+  );
+}
+
+/**
+ * uddhar: a mobile servicing counter, its glass case of phones lit up, a lamp over the bench
+ * where phones are opened, and a board offering memory-card data recovery.
+ */
+export function PhoneCounter({ place }: { place: Place }) {
+  const { counter } = SHOP.phone;
+  const board = useMemo(() => boardTexture("মোবাইল সার্ভিসিং", "মেমোরি কার্ড · ডাটা রিকভারি", "#fff8e7", "#1f6f5c", "#c2185b"), []);
+  const lamp = useMemo(() => glowTexture("#fff1c9"), []);
+  const phones = useMemo(() => {
+    const rand = seeded(63);
+    const SCREENS = ["#5fd0ff", "#9dffc4", "#ffd28a", "#ff9ec7", "#c9b8ff"];
+    const bodies: Item[] = [];
+    const screens: Item[] = [];
+    for (let i = 0; i < 10; i++) {
+      const x = counter.x - counter.w / 2 + 0.18 + (i % 5) * ((counter.w - 0.36) / 4);
+      const z = counter.z - 0.12 + Math.floor(i / 5) * 0.24;
+      const turn = (rand() - 0.5) * 0.3;
+      bodies.push({ p: [x, counter.h + 0.012, z], s: [0.075, 0.01, 0.15], r: [0, turn, 0], c: "#15181c" });
+      if (rand() < 0.7) screens.push({ p: [x, counter.h + 0.018, z], s: [0.066, 0.002, 0.135], r: [0, turn, 0], c: SCREENS[i % SCREENS.length] });
+    }
+    return { bodies, screens };
+  }, [counter]);
+  return (
+    <group position={[0, 0, place.d / 2]}>
+      <Counter {...counter} board={board} />
+      <Many geometry={unit.box} material={plain} items={phones.bodies} />
+      <Many geometry={unit.box} material={lit} items={phones.screens} />
+      {/* The glass case over the phones. */}
+      <mesh position={[counter.x, counter.h + 0.12, counter.z]} scale={[counter.w - 0.06, 0.22, counter.d - 0.06]} geometry={unit.box} material={glass} />
+      {/* The lamp: a stem, a hot bulb, its glow and the pool on the pavement. */}
+      <mesh position={[counter.x + counter.w / 2 - 0.15, counter.h + 0.44, counter.z - 0.2]} scale={[0.012, 0.42, 0.012]} geometry={unit.cylinder}>
+        <meshStandardMaterial color="#2b2b2b" />
+      </mesh>
+      <mesh position={[counter.x + counter.w / 2 - 0.25, counter.h + 0.63, counter.z - 0.14]} scale={[0.04, 0.04, 0.04]} geometry={unit.cylinder}>
+        <meshBasicMaterial color="#fff6dd" toneMapped={false} />
+      </mesh>
+      <sprite position={[counter.x + counter.w / 2 - 0.25, counter.h + 0.63, counter.z - 0.14]} scale={[0.7, 0.7, 0.7]}>
+        <spriteMaterial map={lamp} transparent opacity={0.7} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </sprite>
+      <LightPool x={counter.x} z={counter.z + 1.1} size={4} colour="#ffe2a8" opacity={0.45} />
+    </group>
+  );
+}

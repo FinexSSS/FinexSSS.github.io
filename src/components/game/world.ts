@@ -160,6 +160,24 @@ export const FIREFLIES: { x: number; z: number }[] = [
 // On the south road, heading east (forward is (sin heading, cos heading)).
 export const START = { x: -46, z: 38, heading: Math.PI / 2 };
 
+/** The other shop fronts, measured like STALL (Shops.tsx draws them). */
+export const SHOP = {
+  copy: {
+    counter: { x: 1.0, z: 1.0, w: 3.0, d: 0.7, h: 1.0 },
+    copier: { x: -2.4, z: 0.6, w: 1.2, d: 0.8 },
+    reams: { x: -4.3, z: 0.5 },
+  },
+  books: {
+    tables: [
+      { x: 2.6, z: 1.5, w: 3.0, d: 1.0 },
+      { x: 6.4, z: 1.5, w: 2.6, d: 1.0 },
+    ],
+    shelf: { x: -6.5, w: 3.0 },
+    chair: { x: 8.9, z: 1.0, turn: -0.9 },
+  },
+  phone: { counter: { x: 2.2, z: 1.15, w: 2.2, d: 0.6, h: 1.0 } },
+};
+
 /**
  * On the park side of the road, where there are no lamps or poles: a winter pitha stall, a fuchka
  * cart, and rickshaws parked for the night. `facing` and `heading` as for places (0 faces +z).

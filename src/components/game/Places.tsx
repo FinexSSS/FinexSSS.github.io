@@ -4,7 +4,9 @@ import { useFrame } from "@react-three/fiber";
 import { Suspense, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
+import { Fire, type Item, LightPool, Many, Steam } from "./Bits";
 import { Placed } from "./Models";
+import { BookStall, CopyShop, PhoneCounter } from "./Shops";
 import { type SurfaceName, useSurface } from "./Surfaces";
 
 import {
@@ -14,6 +16,7 @@ import {
   facadeTexture,
   glowTexture,
   glyphTexture,
+  interiorTexture,
   posterTexture,
   seeded,
   signTexture,
@@ -74,6 +77,7 @@ function PlasterWalls({ place, seed }: { place: Place; seed: number }) {
 /** Rolling shutters either side of the door: one pulled down, one half up over a lit counter. */
 function Shutters({ place, seed }: { place: Place; seed: number }) {
   const s = useSurface(seed % 2 ? "rusted_shutter" : "painted_metal_shutter");
+  const inside = useMemo(() => interiorTexture(place.kind, seed + 5, 2.6 / 1.74), [place.kind, seed]);
   const z = place.d / 2 + 0.03;
   const tint = seed % 3 === 0 ? "#9fb6c9" : seed % 3 === 1 ? "#c9b48f" : "#b9c4b0";
   return (
@@ -88,7 +92,7 @@ function Shutters({ place, seed }: { place: Place; seed: number }) {
       </mesh>
       <mesh position={[3.05, 0.87, z - 0.01]}>
         <planeGeometry args={[2.6, 1.74]} />
-        <meshBasicMaterial color="#e8b867" toneMapped={false} />
+        <meshBasicMaterial map={inside} color="#f2dcb4" toneMapped={false} />
       </mesh>
     </group>
   );
@@ -144,6 +148,7 @@ function Posters({ place, seed }: { place: Place; seed: number }) {
 function Building({ place, seed }: { place: Place; seed: number }) {
   const { w, d, h, sign, slug } = place;
   const signTex = useMemo(() => signTexture(sign, accentOf(slug)), [sign, slug]);
+  const inside = useMemo(() => interiorTexture(place.kind, seed, 3 / 2.6), [place.kind, seed]);
   return (
     <group>
       <Suspense fallback={<Walls place={place} seed={seed} />}>
@@ -153,10 +158,10 @@ function Building({ place, seed }: { place: Place; seed: number }) {
         {w >= 10 && <Shutters place={place} seed={seed} />}
         {seed % 2 === 0 && <TinShed place={place} />}
       </Suspense>
-      {/* Door: warm light spilling out at street level. */}
+      {/* Door: the lit inside of the shop, warm light spilling out at street level. */}
       <mesh position={[0, 1.3, d / 2 + 0.02]}>
         <planeGeometry args={[3, 2.6]} />
-        <meshBasicMaterial color="#ffcc7a" toneMapped={false} />
+        <meshBasicMaterial map={inside} color="#ffe6bf" toneMapped={false} />
       </mesh>
       <mesh position={[0, Math.min(h - 0.8, 4.4), d / 2 + 0.06]}>
         <planeGeometry args={[Math.min(w * 0.82, 14), Math.min(w * 0.82, 14) * 0.1875]} />
@@ -168,76 +173,6 @@ function Building({ place, seed }: { place: Place; seed: number }) {
       <Suspense fallback={null}>
         <Placed name="tank" position={[-w / 2 + 2.4, h, -d / 2 + 1.4]} turn={seed % 2 ? 0.3 : -0.2} />
       </Suspense>
-    </group>
-  );
-}
-
-/** A soft pool of light on the ground. */
-export function LightPool({
-  x,
-  z,
-  size,
-  colour,
-  opacity = 0.5,
-}: {
-  x: number;
-  z: number;
-  size: number;
-  colour: string;
-  opacity?: number;
-}) {
-  const tex = useMemo(() => glowTexture(colour), [colour]);
-  return (
-    <mesh position={[x, 0.03, z]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[size, size]} />
-      <meshBasicMaterial
-        map={tex}
-        transparent
-        opacity={opacity}
-        depthWrite={false}
-        blending={THREE.AdditiveBlending}
-        toneMapped={false}
-      />
-    </mesh>
-  );
-}
-
-/** The repairman's bench on the pavement: a small table, a lamp, an opened phone and a circuit board. */
-function RepairBench({ x, z }: { x: number; z: number }) {
-  const glow = useMemo(() => glowTexture("#fff1c9"), []);
-  return (
-    <group position={[x, 0, z]}>
-      <mesh position={[0, 0.76, 0]}>
-        <boxGeometry args={[1.2, 0.04, 0.6]} />
-        <meshStandardMaterial color="#6b5a45" roughness={0.85} />
-      </mesh>
-      {[-0.52, 0.52].map((lx) => (
-        <mesh key={lx} position={[lx, 0.37, 0]}>
-          <boxGeometry args={[0.05, 0.74, 0.5]} />
-          <meshStandardMaterial color="#3d342b" roughness={0.9} />
-        </mesh>
-      ))}
-      <mesh position={[0.15, 0.785, 0.05]}>
-        <boxGeometry args={[0.22, 0.012, 0.16]} />
-        <meshStandardMaterial color="#1f7a4a" roughness={0.6} />
-      </mesh>
-      <mesh position={[-0.2, 0.787, 0.08]} rotation={[0, 0.3, 0]}>
-        <boxGeometry args={[0.08, 0.012, 0.16]} />
-        <meshStandardMaterial color="#111418" roughness={0.3} />
-      </mesh>
-      {/* The lamp: a stem, a hot bulb, its glow and the pool on the table. */}
-      <mesh position={[0.48, 0.98, -0.18]}>
-        <cylinderGeometry args={[0.012, 0.012, 0.42, 6]} />
-        <meshStandardMaterial color="#2b2b2b" />
-      </mesh>
-      <mesh position={[0.4, 1.17, -0.12]}>
-        <sphereGeometry args={[0.04, 10, 8]} />
-        <meshBasicMaterial color="#fff6dd" toneMapped={false} />
-      </mesh>
-      <sprite position={[0.4, 1.17, -0.12]} scale={[0.7, 0.7, 0.7]}>
-        <spriteMaterial map={glow} transparent opacity={0.7} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
-      </sprite>
-      <LightPool x={0.1} z={0.3} size={3.2} colour="#ffe2a8" opacity={0.45} />
     </group>
   );
 }
@@ -285,7 +220,7 @@ function Repair({ place }: { place: Place }) {
         <Placed name="chair" position={[-6, 0, place.d / 2 + 1.6]} turn={0.5} shadow={[0.7, 0.7]} />
         <Placed name="stool" position={[-4.9, 0, place.d / 2 + 2.3]} turn={-0.3} shadow={[0.6, 0.6]} />
       </Suspense>
-      <RepairBench x={2.2} z={place.d / 2 + 1.25} />
+      <PhoneCounter place={place} />
       <group position={[2.5, place.h + 4.2, 0.5]}>
       <mesh geometry={card}>
         <meshStandardMaterial color="#1a2433" roughness={0.6} />
@@ -296,90 +231,6 @@ function Repair({ place }: { place: Place }) {
       </instancedMesh>
       </group>
     </>
-  );
-}
-
-/** Steam rising from a pot: soft points drifting up and spreading. */
-export function Steam({ n = 18, height = 3.2, spread = 0.35, size = 1.1 }: { n?: number; height?: number; spread?: number; size?: number }) {
-  const steam = useRef<THREE.Points>(null);
-  const glow = useMemo(() => glowTexture("#f4f4f4"), []);
-  const initial = useMemo(() => new Float32Array(n * 3), [n]);
-  useFrame(({ clock }) => {
-    const attr = steam.current?.geometry.attributes.position;
-    if (!attr) return;
-    const pos = attr.array as Float32Array;
-    const t = clock.elapsedTime;
-    for (let i = 0; i < n; i++) {
-      const phase = (t * 0.35 + i / n) % 1;
-      pos[i * 3] = Math.sin(i * 12.9 + t) * spread * phase;
-      pos[i * 3 + 1] = phase * height;
-      pos[i * 3 + 2] = Math.cos(i * 7.7 + t) * spread * phase;
-    }
-    attr.needsUpdate = true;
-  });
-  return (
-    <points ref={steam}>
-      <bufferGeometry>
-        <bufferAttribute attach="attributes-position" args={[initial, 3]} />
-      </bufferGeometry>
-      <pointsMaterial map={glow} size={size} transparent opacity={0.3} depthWrite={false} blending={THREE.AdditiveBlending} />
-    </points>
-  );
-}
-
-export type Item = { p: [number, number, number]; s?: [number, number, number]; r?: [number, number, number]; c?: string };
-
-/** Small things repeated: one draw call for all of them, each with its own place, size and colour. */
-export function Many({ items, geometry, material }: { items: Item[]; geometry: THREE.BufferGeometry; material: THREE.Material }) {
-  const ref = useRef<THREE.InstancedMesh>(null);
-  useLayoutEffect(() => {
-    const mesh = ref.current;
-    if (!mesh) return;
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    const colour = new THREE.Color();
-    items.forEach((it, i) => {
-      q.setFromEuler(e.set(...(it.r ?? [0, 0, 0])));
-      m.compose(new THREE.Vector3(...it.p), q, new THREE.Vector3(...(it.s ?? [1, 1, 1])));
-      mesh.setMatrixAt(i, m);
-      if (it.c) mesh.setColorAt(i, colour.set(it.c));
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }, [items]);
-  return <instancedMesh ref={ref} args={[geometry, material, items.length]} />;
-}
-
-/** A clay stove's fire (the stove `r` metres round): a glow at its mouth and on the ground that
- * never quite settles. */
-export function Fire({ x, z, r = 0.62 }: { x: number; z: number; r?: number }) {
-  const k = r / 0.62;
-  const mouth = useRef<THREE.MeshBasicMaterial>(null);
-  const pool = useRef<THREE.MeshBasicMaterial>(null);
-  const tex = useMemo(() => glowTexture("#ff8a2a"), []);
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
-    const f = 0.75 + 0.15 * Math.sin(t * 13) + 0.1 * Math.sin(t * 7.3 + 1.7);
-    mouth.current?.color.setRGB(1.4 * f, (0.42 * f + 0.1) * 1.4 * f, 0.1 * f);
-    if (pool.current) pool.current.opacity = 0.5 * f;
-  });
-  return (
-    <group position={[x, 0, z]}>
-      {/* The stove's mouth: a dark opening with embers glowing inside. */}
-      <mesh position={[0, 0.16 * k, r + 0.005]}>
-        <planeGeometry args={[0.34 * k, 0.24 * k]} />
-        <meshBasicMaterial color="#1a0d08" />
-      </mesh>
-      <mesh position={[0, 0.15 * k, r + 0.01]}>
-        <planeGeometry args={[0.42 * k, 0.3 * k]} />
-        <meshBasicMaterial ref={mouth} map={tex} color="#ff7a1a" transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
-      </mesh>
-      <mesh position={[0, 0.035, r + 0.48]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[2.6 * k, 2.6 * k]} />
-        <meshBasicMaterial ref={pool} map={tex} transparent opacity={0.5} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
-      </mesh>
-    </group>
   );
 }
 
@@ -562,40 +413,6 @@ function Painter({ place }: { place: Place }) {
   );
 }
 
-/** HyperCopy: a courier depot with boxes racing along a conveyor. */
-function Depot({ place }: { place: Place }) {
-  const boxes = useRef<THREE.InstancedMesh>(null);
-  const n = 9;
-  const len = place.w * 0.8;
-  const m = useMemo(() => new THREE.Matrix4(), []);
-  useFrame(({ clock }) => {
-    if (!boxes.current) return;
-    const t = clock.elapsedTime;
-    for (let i = 0; i < n; i++) {
-      const p = ((t * 0.55 + i / n) % 1) * len - len / 2;
-      m.makeTranslation(p, 1.25, place.d / 2 + 2.2);
-      boxes.current.setMatrixAt(i, m);
-    }
-    boxes.current.instanceMatrix.needsUpdate = true;
-  });
-  return (
-    <group>
-      <mesh position={[0, 0.5, place.d / 2 + 2.2]}>
-        <boxGeometry args={[len + 1, 0.9, 1.5]} />
-        <meshStandardMaterial color="#2a2f36" metalness={0.5} roughness={0.5} />
-      </mesh>
-      <mesh position={[0, 0.97, place.d / 2 + 2.2]}>
-        <boxGeometry args={[len + 1, 0.04, 1.2]} />
-        <meshBasicMaterial color="#7cc8ff" toneMapped={false} />
-      </mesh>
-      <instancedMesh ref={boxes} args={[undefined, undefined, n]}>
-        <boxGeometry args={[0.9, 0.6, 0.9]} />
-        <meshStandardMaterial color="#c8955a" roughness={0.8} />
-      </instancedMesh>
-    </group>
-  );
-}
-
 function Car({ x, z, colour, turn = 0 }: { x: number; z: number; colour: string; turn?: number }) {
   return (
     <group position={[x, 0, z]} rotation={[0, turn, 0]}>
@@ -648,31 +465,6 @@ function Garage({ place }: { place: Place }) {
 }
 
 /** BanglaGuard: an archive with stacks of comment cards, each tagged with a label. */
-function Archive({ place }: { place: Place }) {
-  const tags = ["#3ddc97", "#ffb020", "#ff5a4a", "#7cc8ff"];
-  return (
-    <group position={[0, 0, place.d / 2 + 2.4]}>
-      <Suspense fallback={null}>
-        <Placed name="chair" position={[7.2, 0, -0.2]} turn={-0.6} shadow={[0.7, 0.7]} />
-      </Suspense>
-      {[-5, -2.6, 2.6, 5].map((x, i) => (
-        <group key={x} position={[x, 0, 0]}>
-          {[0, 1, 2].map((k) => (
-            <mesh key={k} position={[0, 0.35 + k * 0.62, 0]} rotation={[0, (k - 1) * 0.12 + i, 0]}>
-              <boxGeometry args={[1.4, 0.55, 1]} />
-              <meshStandardMaterial color="#efe6d2" roughness={0.95} />
-            </mesh>
-          ))}
-          <mesh position={[0, 2.05, 0.51]}>
-            <planeGeometry args={[0.9, 0.26]} />
-            <meshBasicMaterial color={tags[i]} toneMapped={false} />
-          </mesh>
-        </group>
-      ))}
-    </group>
-  );
-}
-
 /** Advising System: a university block with a clock tower that shows the real time. */
 function University({ place }: { place: Place }) {
   const hour = useRef<THREE.Group>(null);
@@ -916,9 +708,9 @@ const PROPS: Partial<Record<Place["kind"], (p: { place: Place }) => React.ReactN
   repair: Repair,
   stall: Stall,
   painter: Painter,
-  depot: Depot,
+  depot: CopyShop,
   garage: Garage,
-  archive: Archive,
+  archive: BookStall,
   university: University,
   office: Office,
   school: School,

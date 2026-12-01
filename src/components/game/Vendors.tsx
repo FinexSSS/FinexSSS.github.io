@@ -11,7 +11,7 @@ import * as THREE from "three";
 
 import { Placed } from "./Models";
 import { initialTier } from "./quality";
-import { Fire, type Item, LightPool, Many, Steam } from "./Places";
+import { Fire, type Item, LightPool, Many, Steam } from "./Bits";
 import { addSolids } from "./solids";
 import { boardTexture, glowTexture } from "./textures";
 import { VENDORS } from "./world";

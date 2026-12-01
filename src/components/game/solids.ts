@@ -5,7 +5,7 @@
  */
 
 import { seeded } from "./textures";
-import { type Place, PLACES, POND, RING, ringPath, STALL, VENDORS } from "./world";
+import { type Place, PLACES, POND, RING, ringPath, SHOP, STALL, VENDORS } from "./world";
 
 export type Solid = { x: number; z: number; r: number } | { x: number; z: number; hw: number; hd: number; rot: number };
 
@@ -97,13 +97,23 @@ function propsOf(p: Place): Solid[] {
       ];
     }
     case "repair":
-      return [localCircle(p, -6, front + 1.6, 0.42), localCircle(p, -4.9, front + 2.3, 0.35), localBox(p, 2.2, front + 1.25, 1.25, 0.65)];
+      return [
+        localCircle(p, -6, front + 1.6, 0.42),
+        localCircle(p, -4.9, front + 2.3, 0.35),
+        localBox(p, SHOP.phone.counter.x, front + SHOP.phone.counter.z, SHOP.phone.counter.w + 0.1, SHOP.phone.counter.d + 0.1),
+      ];
     case "office":
       return [localCircle(p, 4.3, front + 1.05, 0.42)];
     case "painter":
       return [localCircle(p, 5.5, front + 2.2, 0.9), localCircle(p, 8, front + 2.2, 0.9)];
-    case "depot":
-      return [localBox(p, 0, front + 2.2, p.w * 0.8 + 1, 1.5)];
+    case "depot": {
+      const { counter, copier, reams } = SHOP.copy;
+      return [
+        localBox(p, counter.x, front + counter.z, counter.w + 0.1, counter.d + 0.1),
+        localBox(p, copier.x + 0.25, front + copier.z, copier.w + 0.6, copier.d + 0.1),
+        localBox(p, reams.x, front + reams.z, 0.75, 0.3),
+      ];
+    }
     case "garage":
       return [
         localBox(p, -5, front + 3.4, 2.0, 4.7, 0.15),
@@ -111,8 +121,14 @@ function propsOf(p: Place): Solid[] {
         localCircle(p, 7.2, front + 2, 0.4),
         localCircle(p, 8.4, front + 0.35, 0.35),
       ];
-    case "archive":
-      return [...[-5, -2.6, 2.6, 5].map((x) => localCircle(p, x, front + 2.4, 0.95)), localCircle(p, 7.2, front + 2.2, 0.42)];
+    case "archive": {
+      const { tables, shelf, chair } = SHOP.books;
+      return [
+        ...tables.map((t) => localBox(p, t.x, front + t.z, t.w, t.d)),
+        localBox(p, shelf.x, front + 0.24, shelf.w + 0.1, 0.5),
+        localCircle(p, chair.x, front + chair.z, 0.42),
+      ];
+    }
     case "school":
       // The board, then the two chairs in front of it (in the board's turned frame).
       return [localBox(p, 5, front + 2.4, 4.6, 0.4, -0.2), localCircle(p, 3.7, front + 4.28, 0.42), localCircle(p, 5.44, front + 4.74, 0.42)];

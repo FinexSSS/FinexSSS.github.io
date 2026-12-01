@@ -19,7 +19,7 @@ import { initialTier, isPhone, settingsFor, type Tier } from "./quality";
 import { pushOut, roadside, SOLIDS } from "./solids";
 import { getUi, rider } from "./state";
 import { glowTexture, glyphTexture, seeded } from "./textures";
-import { type PlaceKind, PLACES, POND, RING, STALL, VENDORS } from "./world";
+import { type PlaceKind, PLACES, POND, RING, SHOP, STALL, VENDORS } from "./world";
 
 export const PEOPLE = ["m15", "f06", "m17", "m04", "f11", "m05"] as const;
 type Who = (typeof PEOPLE)[number];
@@ -275,14 +275,20 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     if (drinker && hand && finger) cups.push({ person: drinker, hand, finger, mesh: new THREE.Mesh(CUP, CUP_MATERIAL) });
     // Along the street, people at work.
     at("repair", { x: -8.2, z: 1.4, turn: 0.6 }, pickOf("m05"), "phone");
-    at("repair", { x: 2.2, z: 0.5, turn: 0 }, pickOf("m04"), "worktable");
+    at("repair", { x: SHOP.phone.counter.x, z: 0.5, turn: 0 }, pickOf("m04"), "worktable");
+    // At the copy shop someone copies; at the book stall someone looks through a pile.
+    at("depot", { x: SHOP.copy.copier.x, z: SHOP.copy.copier.z + 0.95, turn: Math.PI }, pickOf("m15"), "worktable");
+    at("archive", { x: SHOP.books.tables[0].x + 0.4, z: SHOP.books.tables[0].z + 0.95, turn: Math.PI }, pickOf("m17"), "worktable");
     // The pitha seller on her crate by the stoves, the fuchka-wala behind his cart.
     near(VENDORS.pitha, -1.0, -0.5, 0.5, pickOf("f11"), "sit");
     near(VENDORS.fuchka, 0, -0.62, 0, pickOf("m04"), "work");
   }
   if (full) {
     at("painter", { x: 4.55, z: 2.95, turn: 2.23 }, pickOf("m17"), "work");
-    at("depot", { x: 10.0, z: 1.9, turn: -Math.PI / 2 }, pickOf("m15"), "work");
+    at("depot", { x: SHOP.copy.counter.x, z: 0.3, turn: 0 }, pickOf("m05"), "talk");
+    at("depot", { x: SHOP.copy.counter.x + 0.6, z: SHOP.copy.counter.z + 0.85, turn: Math.PI }, pickOf("f06"), "idle");
+    at("archive", { x: SHOP.books.chair.x, z: SHOP.books.chair.z, turn: SHOP.books.chair.turn }, pickOf("m04"), "sit");
+    at("repair", { x: -6, z: 1.6, turn: 0.5 }, pickOf("f11"), "sit");
     at("school", { x: 7.45, z: 3.4, turn: -1.34 }, pickOf("m05"), "talk");
     at("stall", STALL.chairSitter, pickOf("f06"), "sit");
     at("school", { x: 3.7, z: 4.28, turn: Math.PI - 0.05 }, pickOf("f06"), "sit");

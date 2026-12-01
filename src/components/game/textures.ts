@@ -358,3 +358,105 @@ export function boardTexture(headline: string, line: string, bg: string, ink: st
   ctx.fillText(line, w / 2, h * 0.8);
   return finish(c);
 }
+
+type Interior = { wall: string; goods: string[]; rows: number; desks?: boolean; board?: string };
+
+/** What each kind of shop looks like inside, through its door. */
+const INTERIORS: Record<string, Interior> = {
+  repair: { wall: "#e9eef2", goods: ["#1d2126", "#2f6fd6", "#d63b3b", "#f2f2f2", "#ffb020"], rows: 3 },
+  stall: { wall: "#f1dca6", goods: ["#c98b3b", "#e7c06a", "#a8562a", "#d23b2f", "#3a8fd6"], rows: 2 },
+  painter: { wall: "#f3ead7", goods: ["#e63946", "#ffd23f", "#2a9d8f", "#3d7fff", "#ff7a6b"], rows: 1, board: "#ffd23f" },
+  depot: { wall: "#e3edf4", goods: ["#f6f3ea", "#e9f1f7", "#d7dde3", "#f6c445"], rows: 3 },
+  garage: { wall: "#b9b2a4", goods: ["#3a3f45", "#8a1c1c", "#c9a227", "#5b6168"], rows: 2 },
+  archive: { wall: "#efdcb8", goods: ["#7b1e1e", "#1f3a6b", "#c08a2b", "#2f5d3a", "#1b1b1b"], rows: 4 },
+  university: { wall: "#e8e2d4", goods: ["#5b4a3a", "#8c4a2f", "#efe6d2"], rows: 1, board: "#c8b48a" },
+  office: { wall: "#eef4f8", goods: ["#1d2a36", "#5fd0ff"], rows: 0, desks: true },
+  school: { wall: "#d9e8d2", goods: ["#5b4a3a", "#efe6d2"], rows: 1, board: "#24452f" },
+  stage: { wall: "#f0d3c2", goods: ["#e63946", "#ffd23f", "#2a9d8f"], rows: 1 },
+};
+
+/**
+ * A shop's lit interior seen through its door or under its half-raised shutter: a wall in the
+ * light of a tube light, shelves of whatever it sells (or desks, or a board), a clock, a calendar
+ * and a ceiling fan, darker at the edges so it reads as a room behind the opening.
+ */
+export function interiorTexture(kind: string, seed: number, aspect: number) {
+  const look = INTERIORS[kind] ?? INTERIORS.repair;
+  const h = 256;
+  const w = Math.round(h * aspect);
+  const { c, ctx } = canvas(w, h);
+  const rand = seeded(seed);
+  // The wall, brightest under the light at the top.
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, "#fffaf0");
+  g.addColorStop(0.25, look.wall);
+  g.addColorStop(1, "#6b5a45");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  // Floor.
+  ctx.fillStyle = "#5a4a38";
+  ctx.fillRect(0, h * 0.86, w, h * 0.14);
+  // Shelves of goods.
+  for (let r = 0; r < look.rows; r++) {
+    const y = h * (0.34 + r * (0.46 / Math.max(1, look.rows)));
+    ctx.fillStyle = "#6e4f30";
+    ctx.fillRect(w * 0.06, y, w * 0.88, 4);
+    let x = w * 0.07;
+    while (x < w * 0.92) {
+      const gw = 5 + rand() * 12;
+      const gh = 10 + rand() * 18;
+      ctx.fillStyle = look.goods[Math.floor(rand() * look.goods.length)];
+      ctx.fillRect(x, y - gh, gw, gh);
+      x += gw + 1 + rand() * 3;
+    }
+  }
+  // Desks with glowing monitors, or a board on the wall.
+  if (look.desks) {
+    for (let i = 0; i < 3; i++) {
+      const x = w * (0.12 + i * 0.3);
+      ctx.fillStyle = "#c9ced3";
+      ctx.fillRect(x, h * 0.62, w * 0.22, 6);
+      ctx.fillStyle = "#1d2a36";
+      ctx.fillRect(x + w * 0.05, h * 0.47, w * 0.12, h * 0.13);
+      ctx.fillStyle = "#5fd0ff";
+      ctx.fillRect(x + w * 0.055, h * 0.48, w * 0.11, h * 0.11);
+    }
+  }
+  if (look.board) {
+    ctx.fillStyle = look.board;
+    ctx.fillRect(w * 0.18, h * 0.3, w * 0.5, h * 0.3);
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    for (let i = 0; i < 4; i++) ctx.fillRect(w * 0.22, h * (0.35 + i * 0.06), w * (0.2 + rand() * 0.2), 2);
+  }
+  // A wall clock and a calendar with its red header.
+  ctx.fillStyle = "#fdfdfd";
+  ctx.beginPath();
+  ctx.arc(w * 0.82, h * 0.2, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#333";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(w * 0.82, h * 0.2);
+  ctx.lineTo(w * 0.82 + 5, h * 0.2 - 3);
+  ctx.stroke();
+  ctx.fillStyle = "#f7f3ea";
+  ctx.fillRect(w * 0.08, h * 0.08, 18, 24);
+  ctx.fillStyle = "#c62828";
+  ctx.fillRect(w * 0.08, h * 0.08, 18, 6);
+  // The ceiling fan and the tube light.
+  ctx.fillStyle = "rgba(40,35,30,0.85)";
+  ctx.fillRect(w * 0.5 - 1, 0, 2, 12);
+  ctx.beginPath();
+  ctx.ellipse(w * 0.5, 13, 40, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(w * 0.3, 2, w * 0.4, 3);
+  // Darker towards the edges of the opening.
+  const v = ctx.createRadialGradient(w / 2, h * 0.45, h * 0.2, w / 2, h * 0.45, Math.max(w, h) * 0.75);
+  v.addColorStop(0, "rgba(0,0,0,0)");
+  v.addColorStop(1, "rgba(20,12,4,0.55)");
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, w, h);
+  return finish(c);
+}
