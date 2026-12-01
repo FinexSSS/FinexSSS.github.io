@@ -39,6 +39,12 @@ const MODELS = {
       crank: /^(padel|padel holder)_/,
     },
   },
+  // Rickshaws parked by the road: never move, so no separate wheels, and far fewer triangles.
+  "rickshaw-park": {
+    src: "rickshaw", size: 2.7, turn: -1, ratio: 0.012, error: 0.6, tex: 256, detail: 128, bumps: false, flat: true,
+    // Spokes too: hundreds of thin cylinders that simplifying cannot thin out.
+    drop: /^(chain|chain_teeth|bolt|Bolt_black|Design_nail|spike.*)$/i,
+  },
   "human-lo": { src: "human", height: 1.65, ratio: 0.12, error: 0.03, tex: 256, detail: 128, bumps: false, skinned: true },
   "cng-lo": { src: "cng", size: 2.65, turn: -1, ratio: 0.06, error: 0.05, tex: 128, bumps: false, flat: true },
   "pole-lo": { src: "electric_pole", height: 10, ratio: 0.2, error: 0.03, tex: 128, bumps: false, flat: true },

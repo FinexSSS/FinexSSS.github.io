@@ -36,7 +36,8 @@ export type ModelName =
   | "brasspot"
   | "enamelpot"
   | "tyre"
-  | "stool";
+  | "stool"
+  | "rickshaw-park";
 
 /** Lighter versions for low-end devices (scripts/optimize-models.mjs makes them). */
 const LIGHT: Partial<Record<ModelName, string>> = {

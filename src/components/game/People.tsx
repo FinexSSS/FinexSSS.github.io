@@ -15,7 +15,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 
 import { ContactShadow } from "./Models";
 import { accentOf } from "./Places";
-import { initialTier, settingsFor, type Tier } from "./quality";
+import { initialTier, isPhone, settingsFor, type Tier } from "./quality";
 import { pushOut, roadside, SOLIDS } from "./solids";
 import { getUi, rider } from "./state";
 import { glowTexture, glyphTexture, seeded } from "./textures";
@@ -54,8 +54,9 @@ function useAssets(): Assets {
   }, [loaded, who]);
 }
 
-/** Beyond this, people are not drawn: at night, down the street, they are a few pixels tall. */
-const VIEW_DISTANCE = 62;
+/** Beyond this, people are not drawn: at night, down the street, they are a few pixels tall (and
+ * fewer still on a phone's small screen). */
+const viewDistance = () => (isPhone() ? 45 : 62);
 
 /** One person: their own copy of a body, a mixer, and the clip they are playing. */
 class Person {
@@ -71,7 +72,7 @@ class Person {
   tick(dt: number) {
     this.owed = Math.min(this.owed + dt, 1);
     const d = Math.hypot(this.root.position.x - rider.x, this.root.position.z - rider.z);
-    this.root.visible = d < VIEW_DISTANCE;
+    this.root.visible = d < viewDistance();
     if (!this.root.visible) return;
     this.frame = (this.frame + 1) % 3;
     if (d > 25 && this.frame !== 0) return;
@@ -215,8 +216,8 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
   if (!light) {
     add(POND_LOOP, pick(4), POND_LOOP.total * 0.5, -1, 1.2);
     add(FOOTPATH, pick(3), FOOTPATH.total * 0.55, 1, WALK_SPEED * 0.95);
-    add(FOOTPATH, pick(5), FOOTPATH.total * 0.8, -1, WALK_SPEED * 1.05);
   }
+  if (full) add(FOOTPATH, pick(5), FOOTPATH.total * 0.8, -1, WALK_SPEED * 1.05);
 
   // The khichuri stall is never empty: the cook at his pot, the cha-wala chatting behind the counter.
   at("stall", STALL.cook, pickOf("m05", "m17"), "work");
@@ -231,14 +232,14 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     // Along the street, people at work.
     at("repair", { x: -8.2, z: 1.4, turn: 0.6 }, pickOf("m05"), "phone");
     at("repair", { x: 2.2, z: 0.5, turn: 0 }, pickOf("m04"), "worktable");
-    at("painter", { x: 4.55, z: 2.95, turn: 2.23 }, pickOf("m17"), "work");
-    at("depot", { x: 10.0, z: 1.9, turn: -Math.PI / 2 }, pickOf("m15"), "work");
-    at("school", { x: 7.45, z: 3.4, turn: -1.34 }, pickOf("m05"), "talk");
     // The pitha seller on her crate by the stoves, the fuchka-wala behind his cart.
     near(VENDORS.pitha, -1.0, -0.5, 0.5, pickOf("f11"), "sit");
     near(VENDORS.fuchka, 0, -0.62, 0, pickOf("m04"), "work");
   }
   if (full) {
+    at("painter", { x: 4.55, z: 2.95, turn: 2.23 }, pickOf("m17"), "work");
+    at("depot", { x: 10.0, z: 1.9, turn: -Math.PI / 2 }, pickOf("m15"), "work");
+    at("school", { x: 7.45, z: 3.4, turn: -1.34 }, pickOf("m05"), "talk");
     at("stall", STALL.chairSitter, pickOf("f06"), "sit");
     at("school", { x: 3.7, z: 4.28, turn: Math.PI - 0.05 }, pickOf("f06"), "sit");
     at("garage", { x: -3.5, z: 3.1, turn: -Math.PI / 2 }, pickOf("m04"), "worktable");

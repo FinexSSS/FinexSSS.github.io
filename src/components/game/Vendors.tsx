@@ -6,12 +6,13 @@
  * night. The people who run them are in People.tsx; solids.ts makes them solid.
  */
 
-import { Suspense, useMemo } from "react";
+import { Suspense, useLayoutEffect, useMemo } from "react";
 import * as THREE from "three";
 
 import { Placed } from "./Models";
 import { initialTier } from "./quality";
 import { Fire, type Item, LightPool, Many, Steam } from "./Places";
+import { addSolids } from "./solids";
 import { boardTexture, glowTexture } from "./textures";
 import { VENDORS } from "./world";
 
@@ -157,12 +158,13 @@ function FuchkaCart({ strong }: { strong: boolean }) {
   );
 }
 
-/** Rickshaws parked for the night at the kerb. */
+/** Rickshaws parked for the night at the kerb (a lighter copy of the model: they never move). */
 function ParkedRickshaws() {
+  useLayoutEffect(() => addSolids(VENDORS.rickshaws.map((r) => ({ x: r.x, z: r.z, hw: 0.65, hd: 1.3, rot: r.heading }))), []);
   return (
     <Suspense fallback={null}>
       {VENDORS.rickshaws.map((r, i) => (
-        <Placed key={i} name="rickshaw" position={[r.x, 0, r.z]} turn={r.heading} shadow={[1.3, 2.7]} />
+        <Placed key={i} name="rickshaw-park" position={[r.x, 0, r.z]} turn={r.heading} shadow={[1.3, 2.7]} />
       ))}
     </Suspense>
   );
@@ -170,12 +172,13 @@ function ParkedRickshaws() {
 
 export default function Vendors() {
   // A real light at each on strong devices; elsewhere the glow on the ground has to do.
-  const strong = initialTier() === "high";
+  const tier = initialTier();
+  const strong = tier === "high";
   return (
     <group>
       <PithaStall strong={strong} />
       <FuchkaCart strong={strong} />
-      <ParkedRickshaws />
+      {tier !== "low" && <ParkedRickshaws />}
     </group>
   );
 }

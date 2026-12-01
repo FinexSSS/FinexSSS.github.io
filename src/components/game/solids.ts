@@ -141,15 +141,26 @@ export const SOLIDS: Solid[] = (() => {
     }
     out.push(localBox(p, 0, 0, p.w + 0.4, p.d + 0.4), ...propsOf(p));
   }
-  const { pitha, fuchka, rickshaws } = VENDORS;
+  const { pitha, fuchka } = VENDORS;
   out.push({ x: pitha.x + 0.1, z: pitha.z - 0.05, hw: 1.7, hd: 0.95, rot: pitha.facing });
   out.push({ x: fuchka.x, z: fuchka.z, hw: 0.78, hd: 0.5, rot: fuchka.facing });
-  for (const r of rickshaws) out.push({ x: r.x, z: r.z, hw: 0.65, hd: 1.3, rot: r.heading });
   for (const l of LAMP_SPOTS) out.push({ x: l.x, z: l.z, r: 0.22 });
   for (const s of poleSpots()) out.push({ x: s.x, z: s.z, r: 0.3 });
   for (const t of TREE_SPOTS) out.push({ x: t.x, z: t.z, r: 0.35 * t.s });
   return out;
 })();
+
+/** Make things solid only while they are drawn (some are left out on weak devices). Returns a
+ * function that takes them away again. */
+export function addSolids(list: Solid[]) {
+  SOLIDS.push(...list);
+  return () => {
+    for (const s of list) {
+      const i = SOLIDS.indexOf(s);
+      if (i >= 0) SOLIDS.splice(i, 1);
+    }
+  };
+}
 
 /** Push a circle (x, z, radius r) out of every solid it overlaps. Returns the new centre and whether it hit. */
 export function pushOut(x: number, z: number, r: number, solids: readonly Solid[]) {
