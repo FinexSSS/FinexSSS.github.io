@@ -261,24 +261,26 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
 
   add(POND_LOOP, pick(1), 0, 1, 1.1);
   add(FOOTPATH, pick(2), FOOTPATH.total * 0.18, -1, WALK_SPEED);
-  if (!light) {
+  if (full) {
     add(POND_LOOP, pick(4), POND_LOOP.total * 0.5, -1, 1.2);
     add(FOOTPATH, pick(3), FOOTPATH.total * 0.55, 1, WALK_SPEED * 0.95);
+    add(FOOTPATH, pick(5), FOOTPATH.total * 0.8, -1, WALK_SPEED * 1.05);
   }
-  if (full) add(FOOTPATH, pick(5), FOOTPATH.total * 0.8, -1, WALK_SPEED * 1.05);
 
   // The khichuri stall is never empty: the cook at his pot, the cha-wala chatting behind the counter.
   at("stall", STALL.cook, pickOf("m05", "m17"), "work");
   at("stall", STALL.chawala, pickOf("m15"), "talk");
   at("stall", STALL.benchSitters[0], pickOf("m04", "m17"), "sit");
-  if (!light) {
+  if (full) {
     at("stall", STALL.benchSitters[1], pickOf("f11"), "sit");
     const drinker = at("stall", STALL.drinker, pickOf("m17"), "drink");
     const hand = drinker?.root.getObjectByName("Bip01_R_Hand");
     const finger = drinker?.root.getObjectByName("Bip01_R_Finger2");
     if (drinker && hand && finger) cups.push({ person: drinker, hand, finger, mesh: new THREE.Mesh(CUP, CUP_MATERIAL) });
-    // Along the street, people at work.
     at("repair", { x: -8.2, z: 1.4, turn: 0.6 }, pickOf("m05"), "phone");
+  }
+  if (!light) {
+    // Along the street, people at work.
     at("repair", { x: SHOP.phone.counter.x, z: 0.5, turn: 0 }, pickOf("m04"), "worktable");
     // At the copy shop someone copies; at the book stall someone looks through a pile.
     at("depot", { x: SHOP.copy.copier.x, z: SHOP.copy.copier.z + 0.95, turn: Math.PI }, pickOf("m15"), "worktable");
@@ -418,6 +420,7 @@ export function PassengerPerson() {
     const people = cast().map((w) => new Person(assets, w));
     for (const person of people) {
       person.root.visible = false;
+      person.root.matrixWorldAutoUpdate = false;
       g.add(person.root);
     }
     state.current = { people, trip: null, person: null };
@@ -432,7 +435,10 @@ export function PassengerPerson() {
     const s = state.current;
     // A new trip: a different person (never the same twice in a row).
     if (trip !== s.trip && (!trip || !s.trip || trip.at !== (s.trip as { at?: unknown }).at)) {
-      if (s.person) s.person.root.visible = false;
+      if (s.person) {
+        s.person.root.visible = false;
+        s.person.root.matrixWorldAutoUpdate = false;
+      }
       const others = s.people.filter((q) => q !== s.person);
       s.person = trip ? (others[Math.floor(Math.random() * others.length)] ?? s.people[0] ?? null) : null;
     }
@@ -442,6 +448,7 @@ export function PassengerPerson() {
     const p = s.person;
     if (!trip || !p) return;
     p.root.visible = true;
+    p.root.matrixWorldAutoUpdate = true;
     const t = clock.elapsedTime;
     if (trip.phase === "waiting") {
       p.root.position.set(trip.at.x, 0, trip.at.z);

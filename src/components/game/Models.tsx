@@ -137,7 +137,18 @@ export function FirstModelsLoaded({ onLoaded }: { onLoaded: () => void }) {
     const { gl, scene, camera } = get();
     gl.compileAsync(scene, camera).then(finish, finish);
     const late = setTimeout(finish, 4000);
-    return () => clearTimeout(late);
+    // People, shop fronts and props arrive after the first models: build their shaders too, in
+    // the background, before the rickshaw gets to them.
+    const again = [5000, 12000].map((ms) =>
+      setTimeout(() => {
+        const s = get();
+        void s.gl.compileAsync(s.scene, s.camera).catch(() => {});
+      }, ms),
+    );
+    return () => {
+      clearTimeout(late);
+      again.forEach(clearTimeout);
+    };
   }, [get, onLoaded]);
   return null;
 }

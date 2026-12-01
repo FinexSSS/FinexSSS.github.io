@@ -186,7 +186,7 @@ export const SHOP = {
     ],
   },
   office: {
-    screen: { x: -4.6, y: 2.2 },
+    screen: { x: -6.6, y: 2.2 },
     plants: [
       { x: -2.1, z: 0.4 },
       { x: 2.1, z: 0.4 },
@@ -201,14 +201,14 @@ export const SHOP = {
     flask: { x: 3.9, z: 1.4 },
   },
   festival: {
-    alpana: { x: 0, z: 4.2 },
+    alpana: { x: 0, z: 4.25 },
     mic: { x: 0.35, z: 2.5 },
     chairs: [
       { x: -6.2, z: 3.6, turn: 1.82 },
       { x: 6.2, z: 3.6, turn: -1.82 },
     ],
   },
-  coaching: { banner: { x: -3.0, y: 3.0 }, bench: { x: 1.6, z: 3.9, w: 2.0, turn: 1.99 } },
+  coaching: { banner: { x: -3.0, y: 2.4 }, bench: { x: 1.6, z: 3.9, w: 2.0, turn: 1.99 } },
   /** Round Yggdrasil's trunk (in the tree's own place, not from a wall). */
   bottola: { r: 2.4, h: 0.45 },
   /** At the pond's south shore, in the street's own coordinates. */

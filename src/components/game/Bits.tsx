@@ -3,9 +3,11 @@
 /** Small pieces shared by the shops and stalls: light on the ground, steam, fire, repeated things. */
 
 import { useFrame } from "@react-three/fiber";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { createContext, type ReactNode, useContext, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
+import { isPhone } from "./quality";
+import { getUi, rider } from "./state";
 import { glowTexture } from "./textures";
 
 /** A soft pool of light on the ground. */
@@ -43,7 +45,9 @@ export function Steam({ n = 18, height = 3.2, spread = 0.35, size = 1.1 }: { n?:
   const steam = useRef<THREE.Points>(null);
   const glow = useMemo(() => glowTexture("#f4f4f4"), []);
   const initial = useMemo(() => new Float32Array(n * 3), [n]);
+  const shown = useShown();
   useFrame(({ clock }) => {
+    if (!shown.current) return;
     const attr = steam.current?.geometry.attributes.position;
     if (!attr) return;
     const pos = attr.array as Float32Array;
@@ -97,7 +101,9 @@ export function Fire({ x, z, r = 0.62 }: { x: number; z: number; r?: number }) {
   const mouth = useRef<THREE.MeshBasicMaterial>(null);
   const pool = useRef<THREE.MeshBasicMaterial>(null);
   const tex = useMemo(() => glowTexture("#ff8a2a"), []);
+  const shown = useShown();
   useFrame(({ clock }) => {
+    if (!shown.current) return;
     const t = clock.elapsedTime;
     const f = 0.75 + 0.15 * Math.sin(t * 13) + 0.1 * Math.sin(t * 7.3 + 1.7);
     mouth.current?.color.setRGB(1.4 * f, (0.42 * f + 0.1) * 1.4 * f, 0.1 * f);
@@ -121,3 +127,51 @@ export function Fire({ x, z, r = 0.62 }: { x: number; z: number; r?: number }) {
     </group>
   );
 }
+
+/**
+ * Small things that only matter up close (a shop's counter and goods, a cart): drawn while the
+ * rickshaw is within 60 m (40 m on a phone's small screen) of (x, z), and while hidden, three.js
+ * skips working out where their parts are too. Before the ride starts everything is drawn, so the
+ * shaders are all compiled while loading, not on the first ride past.
+ */
+export function Nearby({
+  x,
+  z,
+  onShown,
+  children,
+  ...group
+}: {
+  x: number;
+  z: number;
+  /** Told every frame whether it is drawn, for an animation in the component that renders it. */
+  onShown?: (shown: boolean) => void;
+  children: ReactNode;
+  position?: [number, number, number];
+  rotation?: [number, number, number];
+}) {
+  const ref = useRef<THREE.Group>(null);
+  const shown = useRef(true);
+  // Runs before the animations inside (lower priority numbers run first), so they see this frame's answer.
+  useFrame(() => {
+    const g = ref.current;
+    if (!g) return;
+    const near = !getUi().started || Math.hypot(rider.x - x, rider.z - z) < (isPhone() ? 40 : 60);
+    g.visible = near;
+    g.matrixWorldAutoUpdate = near;
+    shown.current = near;
+    onShown?.(near);
+  }, -1);
+  return (
+    <Shown.Provider value={shown}>
+      <group ref={ref} {...group}>
+        {children}
+      </group>
+    </Shown.Provider>
+  );
+}
+
+/** Whether the Nearby around something is drawn (always, outside one). */
+const Shown = createContext<{ current: boolean }>({ current: true });
+
+/** For animations inside a Nearby: false while it is hidden, so they can rest. */
+export const useShown = () => useContext(Shown);

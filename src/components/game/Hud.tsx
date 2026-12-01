@@ -254,7 +254,8 @@ function originOf(slug: string) {
   const place = PLACES.find((p) => p.slug === slug);
   const at = place ? signOf(place) : null;
   const pt = at && view.toScreen ? view.toScreen(at.x, at.y, at.z) : null;
-  return pt ?? { x: window.innerWidth / 2, y: window.innerHeight - 60 };
+  if (!pt) return { x: window.innerWidth / 2, y: window.innerHeight - 60 };
+  return { x: Math.min(Math.max(pt.x, 0), window.innerWidth), y: Math.min(Math.max(pt.y, 0), window.innerHeight) };
 }
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;

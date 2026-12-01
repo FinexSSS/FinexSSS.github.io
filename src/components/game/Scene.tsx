@@ -3,7 +3,7 @@
 import { Bloom, EffectComposer, N8AO, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ToneMappingMode } from "postprocessing";
-import { Suspense, useLayoutEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { horn, thud } from "./audio";
@@ -683,11 +683,18 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
 function Effects() {
   const tier = useTier();
   const s = settingsFor(tier);
+  // N8AO looks for see-through materials by walking the whole scene every frame and then draws
+  // them in a pass of their own. Here those are glows, light pools and glass, which need no
+  // shading from ambient occlusion, so it is switched off (which also stops the walking).
+  const ao = useRef<{ configuration: { transparencyAware: boolean } } | null>(null);
+  useEffect(() => {
+    if (ao.current) ao.current.configuration.transparencyAware = false;
+  });
   if (!s.bloom) return null;
   if (s.ao) {
     return (
       <EffectComposer multisampling={s.msaa}>
-        <N8AO halfRes aoRadius={1.6} intensity={2.4} distanceFalloff={0.8} />
+        <N8AO ref={ao as never} halfRes aoRadius={1.6} intensity={2.4} distanceFalloff={0.8} />
         <Bloom mipmapBlur luminanceThreshold={0.72} luminanceSmoothing={0.2} intensity={0.9} radius={0.72} />
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
         <Vignette offset={0.3} darkness={0.55} />
@@ -900,6 +907,12 @@ export function routeTo(slug: string) {
 
 
 export default function Scene({ events, wide, onLoaded }: { events: SceneEvents; wide: boolean; onLoaded: () => void }) {
+  useEffect(
+    () => () => {
+      view.toScreen = null;
+    },
+    [],
+  );
   const start = initialTier();
   const set = settingsFor(start);
   const fleet = useMemo(() => fleetFor(start), [start]);

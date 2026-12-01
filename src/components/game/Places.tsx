@@ -4,7 +4,7 @@ import { useFrame } from "@react-three/fiber";
 import { Suspense, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
-import { Fire, type Item, LightPool, Many, Steam } from "./Bits";
+import { Fire, type Item, LightPool, Many, Nearby, Steam } from "./Bits";
 import { Placed } from "./Models";
 import { BookStall, Bottola, Coaching, CopyShop, Festival, Ghat, OfficeFront, PaintYard, PhoneCounter, RentDesk, UniversityGate } from "./Shops";
 import { type SurfaceName, useSurface } from "./Surfaces";
@@ -291,7 +291,7 @@ function Stall({ place }: { place: Place }) {
 
   // Everything stands in front of the shop's wall (the group starts at the wall).
   return (
-    <group position={[0, 0, place.d / 2]}>
+    <Nearby x={place.x} z={place.z} position={[0, 0, place.d / 2]}>
       {/* Blue tarp on two bamboo poles, sloping from the wall to the front. */}
       <mesh position={[(poles[0].x + poles[1].x) / 2, 2.55, 1.38]} rotation={[-Math.PI / 2 + 0.17, 0, 0]}>
         <planeGeometry args={[poles[1].x - poles[0].x + 0.6, 2.85]} />
@@ -379,7 +379,7 @@ function Stall({ place }: { place: Place }) {
           <Placed key={i} name="chair" position={[c.x, 0, c.z]} turn={c.turn} shadow={[0.7, 0.7]} />
         ))}
       </Suspense>
-    </group>
+    </Nearby>
   );
 }
 

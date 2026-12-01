@@ -11,7 +11,7 @@ import { useFrame } from "@react-three/fiber";
 import { Suspense, useMemo, useRef } from "react";
 import * as THREE from "three";
 
-import { type Item, LightPool, Many } from "./Bits";
+import { type Item, LightPool, Many, Nearby } from "./Bits";
 import { Placed } from "./Models";
 import { boardTexture, glowTexture, rickshawArtTexture, seeded } from "./textures";
 import { type Place, SHOP } from "./world";
@@ -53,7 +53,7 @@ function TubeLight({ x, y, z, length = 1.2, colour = "#e8f4ff" }: { x: number; y
       <sprite position={[x, y, z + 0.02]} scale={[length * 2, 0.7, 1]}>
         <spriteMaterial map={glow} transparent opacity={0.55} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </sprite>
-      <LightPool x={x} z={z + 0.4} size={length * 6} colour={colour} opacity={0.38} />
+      <LightPool x={x} z={z + 1.3} size={length * 6} colour={colour} opacity={0.38} />
     </group>
   );
 }
@@ -71,7 +71,9 @@ export function CopyShop({ place }: { place: Place }) {
   const scan = useRef<THREE.Mesh>(null);
   const sheets = useRef<THREE.InstancedMesh>(null);
   const tmp = useMemo(() => ({ m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), p: new THREE.Vector3(), s: new THREE.Vector3(0.21, 0.3, 1) }), []);
+  const shown = useRef(true);
   useFrame(({ clock }) => {
+    if (!shown.current) return;
     const t = clock.elapsedTime;
     if (scan.current) scan.current.position.x = Math.sin(t * 5) * 0.45;
     const mesh = sheets.current;
@@ -101,8 +103,8 @@ export function CopyShop({ place }: { place: Place }) {
     };
   }, [counter]);
   return (
-    <group position={[0, 0, place.d / 2]}>
-      <TubeLight x={-0.6} y={2.55} z={1.5} length={1.4} />
+    <Nearby x={place.x} z={place.z} onShown={(near) => (shown.current = near)} position={[0, 0, place.d / 2]}>
+      <TubeLight x={-0.6} y={2.75} z={0.1} length={1.4} />
       <Counter {...counter} board={board} />
       <Many geometry={unit.box} material={plain} items={items.stacks} />
       {/* A spiral binding machine on the counter. */}
@@ -136,7 +138,7 @@ export function CopyShop({ place }: { place: Place }) {
       <group position={[reams.x, 0, reams.z]}>
         <Many geometry={unit.box} material={plain} items={items.paper} />
       </group>
-    </group>
+    </Nearby>
   );
 }
 
@@ -185,7 +187,7 @@ export function BookStall({ place }: { place: Place }) {
     return { books, slips };
   }, [tables, shelf]);
   return (
-    <group position={[0, 0, place.d / 2]}>
+    <Nearby x={place.x} z={place.z} position={[0, 0, place.d / 2]}>
       {tables.map((t, i) => (
         <group key={i} position={[t.x, 0, t.z]}>
           <mesh position={[0, 0.69, 0]} scale={[t.w, 0.05, t.d]} geometry={unit.box}>
@@ -234,7 +236,7 @@ export function BookStall({ place }: { place: Place }) {
       <Suspense fallback={null}>
         <Placed name="chair" position={[chair.x, 0, chair.z]} turn={chair.turn} shadow={[0.7, 0.7]} />
       </Suspense>
-    </group>
+    </Nearby>
   );
 }
 
@@ -261,7 +263,7 @@ export function PhoneCounter({ place }: { place: Place }) {
     return { bodies, screens };
   }, [counter]);
   return (
-    <group position={[0, 0, place.d / 2]}>
+    <Nearby x={place.x} z={place.z} position={[0, 0, place.d / 2]}>
       <Counter {...counter} board={board} />
       <Many geometry={unit.box} material={plain} items={phones.bodies} />
       <Many geometry={unit.box} material={lit} items={phones.screens} />
@@ -278,7 +280,7 @@ export function PhoneCounter({ place }: { place: Place }) {
         <spriteMaterial map={lamp} transparent opacity={0.7} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </sprite>
       <LightPool x={counter.x} z={counter.z + 1.1} size={4} colour="#ffe2a8" opacity={0.45} />
-    </group>
+    </Nearby>
   );
 }
 
@@ -290,7 +292,7 @@ export function RentDesk({ place }: { place: Place }) {
   const { desk, chair, drum } = SHOP.rent;
   const board = useMemo(() => boardTexture("রেন্ট-এ-কার", "গাড়ি ভাড়া · দিন / ঘণ্টা", "#fffbe8", "#8a1c1c", "#1d4e89"), []);
   return (
-    <group position={[0, 0, place.d / 2]}>
+    <Nearby x={place.x} z={place.z} position={[0, 0, place.d / 2]}>
       <group position={[desk.x, 0, desk.z]}>
         <mesh position={[0, 0.74, 0]} scale={[desk.w, 0.04, desk.d]} geometry={unit.box}>
           <meshStandardMaterial color="#6e4f30" roughness={0.85} />
@@ -315,11 +317,11 @@ export function RentDesk({ place }: { place: Place }) {
       <mesh position={[drum.x, 0.45, drum.z]} scale={[0.29, 0.9, 0.29]} geometry={unit.cylinder}>
         <meshStandardMaterial color="#2a5d8f" metalness={0.4} roughness={0.55} />
       </mesh>
-      <TubeLight x={desk.x} y={2.5} z={0.9} length={1.0} colour="#fff1d6" />
+      <TubeLight x={desk.x} y={2.75} z={0.1} length={1.0} colour="#fff1d6" />
       <Suspense fallback={null}>
         <Placed name="chair" position={[chair.x, 0, chair.z]} turn={chair.turn} shadow={[0.7, 0.7]} />
       </Suspense>
-    </group>
+    </Nearby>
   );
 }
 
@@ -349,7 +351,7 @@ export function PaintYard({ place }: { place: Place }) {
     }));
   }, [tins]);
   return (
-    <group position={[0, 0, place.d / 2]}>
+    <Nearby x={place.x} z={place.z} position={[0, 0, place.d / 2]}>
       <Many geometry={unit.cylinder} material={plain} items={items} />
       {/* Brushes standing in a jar. */}
       <mesh position={[tins.x + 1.0, 0.1, tins.z + 0.1]} scale={[0.07, 0.2, 0.07]} geometry={unit.cylinder} material={glass} />
@@ -365,8 +367,8 @@ export function PaintYard({ place }: { place: Place }) {
           <meshStandardMaterial map={i === 2 ? art : signs[i]} roughness={0.8} emissiveMap={i === 2 ? art : signs[i]} emissive="#ffffff" emissiveIntensity={0.22} />
         </mesh>
       ))}
-      <TubeLight x={4.5} y={2.6} z={1.2} length={1.2} colour="#fff6e0" />
-    </group>
+      <TubeLight x={4.5} y={2.75} z={0.1} length={1.2} colour="#fff6e0" />
+    </Nearby>
   );
 }
 
@@ -378,7 +380,9 @@ export function OfficeFront({ place }: { place: Place }) {
   const { screen, plants } = SHOP.office;
   const bars = useRef<THREE.InstancedMesh>(null);
   const tmp = useMemo(() => ({ m: new THREE.Matrix4(), q: new THREE.Quaternion(), p: new THREE.Vector3(), s: new THREE.Vector3() }), []);
+  const shown = useRef(true);
   useFrame(({ clock }) => {
+    if (!shown.current) return;
     const t = clock.elapsedTime;
     const mesh = bars.current;
     if (!mesh) return;
@@ -390,7 +394,7 @@ export function OfficeFront({ place }: { place: Place }) {
     mesh.instanceMatrix.needsUpdate = true;
   });
   return (
-    <group position={[0, 0, place.d / 2]}>
+    <Nearby x={place.x} z={place.z} onShown={(near) => (shown.current = near)} position={[0, 0, place.d / 2]}>
       <group position={[screen.x, screen.y, 0.06]}>
         <mesh scale={[3.0, 1.7, 0.06]} geometry={unit.box}>
           <meshStandardMaterial color="#0d141c" roughness={0.3} metalness={0.3} />
@@ -415,7 +419,7 @@ export function OfficeFront({ place }: { place: Place }) {
         </group>
       ))}
       <LightPool x={0} z={1.4} size={6} colour="#d8f0ff" opacity={0.35} />
-    </group>
+    </Nearby>
   );
 }
 
@@ -436,9 +440,10 @@ export function UniversityGate({ place }: { place: Place }) {
       c: COLOURS[Math.floor(rand() * COLOURS.length)],
     }));
   }, [notice.w]);
-  const beamY = 3.1;
+  // Low enough that the beam and its board stay below the university's own sign.
+  const beamY = 2.6;
   return (
-    <group position={[0, 0, place.d / 2]}>
+    <Nearby x={place.x} z={place.z} position={[0, 0, place.d / 2]}>
       {pillars.map((pl, i) => (
         <mesh key={i} position={[pl.x, beamY / 2, pl.z]} scale={[0.5, beamY, 0.5]} geometry={unit.box}>
           <meshStandardMaterial color="#b9a587" roughness={0.9} />
@@ -478,7 +483,7 @@ export function UniversityGate({ place }: { place: Place }) {
         ))}
       </group>
       <LightPool x={0} z={1.6} size={7} colour="#ffd9a0" opacity={0.3} />
-    </group>
+    </Nearby>
   );
 }
 
@@ -552,11 +557,11 @@ export function Festival({ place }: { place: Place }) {
     return marigolds;
   }, []);
   return (
-    <group position={[0, 0, place.d / 2]}>
+    <Nearby x={place.x} z={place.z} position={[0, 0, place.d / 2]}>
       <Many geometry={unit.sphere} material={plain} items={marigolds} />
       {/* The banner on the wall behind the stage. */}
-      <mesh position={[0, 2.6, 0.06]}>
-        <planeGeometry args={[4.4, 1.375]} />
+      <mesh position={[0, 2.3, 0.09]}>
+        <planeGeometry args={[3.6, 1.125]} />
         <meshStandardMaterial map={banner} roughness={0.8} emissiveMap={banner} emissive="#ffffff" emissiveIntensity={0.3} />
       </mesh>
       {/* The microphone on its stand. */}
@@ -569,7 +574,7 @@ export function Festival({ place }: { place: Place }) {
         </mesh>
       </group>
       <mesh position={[alpana.x, 0.035, alpana.z]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[3.2, 3.2]} />
+        <planeGeometry args={[2.4, 2.4]} />
         <meshStandardMaterial map={art} transparent roughness={0.9} emissiveMap={art} emissive="#ffffff" emissiveIntensity={0.25} depthWrite={false} />
       </mesh>
       <Suspense fallback={null}>
@@ -577,7 +582,7 @@ export function Festival({ place }: { place: Place }) {
           <Placed key={i} name="chair" position={[c.x, 0, c.z]} turn={c.turn} shadow={[0.7, 0.7]} />
         ))}
       </Suspense>
-    </group>
+    </Nearby>
   );
 }
 
@@ -586,8 +591,8 @@ export function Coaching({ place }: { place: Place }) {
   const { banner, bench } = SHOP.coaching;
   const board = useMemo(() => boardTexture("কম্পাইলার ল্যাব", "কোচিং · সন্ধ্যা ৭টা", "#f2fbf3", "#24452f", "#3d7fff"), []);
   return (
-    <group position={[0, 0, place.d / 2]}>
-      <mesh position={[banner.x, banner.y, 0.06]}>
+    <Nearby x={place.x} z={place.z} position={[0, 0, place.d / 2]}>
+      <mesh position={[banner.x, banner.y, 0.09]}>
         <planeGeometry args={[3.2, 1.0]} />
         <meshStandardMaterial map={board} roughness={0.8} emissiveMap={board} emissive="#ffffff" emissiveIntensity={0.3} />
       </mesh>
@@ -601,7 +606,7 @@ export function Coaching({ place }: { place: Place }) {
           </mesh>
         ))}
       </group>
-    </group>
+    </Nearby>
   );
 }
 

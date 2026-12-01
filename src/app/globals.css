@@ -145,7 +145,7 @@ button:focus-visible {
   }
 }
 .peek-in {
-  animation: peek-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: peek-in 0.32s 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
   .peek-in {

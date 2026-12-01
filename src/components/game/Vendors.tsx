@@ -11,7 +11,7 @@ import * as THREE from "three";
 
 import { Placed } from "./Models";
 import { initialTier } from "./quality";
-import { Fire, type Item, LightPool, Many, Steam } from "./Bits";
+import { Fire, type Item, LightPool, Many, Nearby, Steam } from "./Bits";
 import { addSolids } from "./solids";
 import { boardTexture, glowTexture } from "./textures";
 import { VENDORS } from "./world";
@@ -42,7 +42,7 @@ function Lantern({ x, y, z }: { x: number; y: number; z: number }) {
 
 /** Winter pitha: two clay stoves with pots of bhapa pitha steaming under cloth, a tray of them,
  * a sack on the ground, a crate to sit on, a lantern. */
-function PithaStall({ strong }: { strong: boolean }) {
+function PithaStall() {
   const { x, z, facing } = VENDORS.pitha;
   const items = useMemo(
     () => ({
@@ -55,7 +55,7 @@ function PithaStall({ strong }: { strong: boolean }) {
     [],
   );
   return (
-    <group position={[x, 0, z]} rotation={[0, facing, 0]}>
+    <Nearby x={x} z={z} position={[x, 0, z]} rotation={[0, facing, 0]}>
       {/* A jute sack on the ground under everything. */}
       <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[3.2, 1.9]} />
@@ -88,13 +88,12 @@ function PithaStall({ strong }: { strong: boolean }) {
       </mesh>
       <Many geometry={unit.cylinder} material={plain} items={items.pithas} />
       <Lantern x={-1.3} y={0} z={0.35} />
-      {strong && <pointLight position={[-1.1, 0.9, 0.4]} intensity={5} distance={5} decay={1.5} color="#ffc27a" />}
       <LightPool x={0} z={0.4} size={4.5} colour="#ffb768" opacity={0.45} />
       {/* A crate to sit on, beside the stoves. */}
       <mesh position={[-1.0, 0.21, -0.5]} rotation={[0, 0.5, 0]} scale={[0.46, 0.42, 0.4]} geometry={unit.box}>
         <meshStandardMaterial color="#7d5a36" roughness={0.9} />
       </mesh>
-    </group>
+    </Nearby>
   );
 }
 
@@ -102,7 +101,7 @@ const plain = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.7 
 const glass = new THREE.MeshStandardMaterial({ color: "#e4f2ff", transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false });
 
 /** A fuchka cart: a painted wooden box on bicycle wheels, a glass case of fuchka lit by a bulb. */
-function FuchkaCart({ strong }: { strong: boolean }) {
+function FuchkaCart() {
   const { x, z, facing } = VENDORS.fuchka;
   const board = useMemo(() => boardTexture("ফুচকা · চটপটি", "ফুচকা ৫০৳ · চটপটি ৪০৳", "#ffe9a8", "#1d4e89", "#c2185b"), []);
   const bulb = useMemo(() => glowTexture("#fff0c8"), []);
@@ -115,7 +114,7 @@ function FuchkaCart({ strong }: { strong: boolean }) {
     [],
   );
   return (
-    <group position={[x, 0, z]} rotation={[0, facing, 0]}>
+    <Nearby x={x} z={z} position={[x, 0, z]} rotation={[0, facing, 0]}>
       {/* The wooden box and its painted board, facing the road. */}
       <mesh position={[0, 0.62, 0]} scale={[1.4, 0.7, 0.75]} geometry={unit.box}>
         <meshStandardMaterial color="#8a3b2a" roughness={0.85} />
@@ -152,9 +151,8 @@ function FuchkaCart({ strong }: { strong: boolean }) {
       <sprite position={[-0.62, 1.84, -0.22]} scale={[0.5, 0.5, 0.5]}>
         <spriteMaterial map={bulb} transparent opacity={0.7} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </sprite>
-      {strong && <pointLight position={[-0.4, 1.8, 0.3]} intensity={6} distance={5.5} decay={1.5} color="#ffe9c2" />}
       <LightPool x={0} z={0.6} size={5} colour="#ffe6b0" opacity={0.42} />
-    </group>
+    </Nearby>
   );
 }
 
@@ -176,8 +174,21 @@ export default function Vendors() {
   const strong = tier === "high";
   return (
     <group>
-      <PithaStall strong={strong} />
-      <FuchkaCart strong={strong} />
+      <PithaStall />
+      <FuchkaCart />
+      {/* Their lights stay on whether or not the stall and cart are drawn: in three.js the number
+          of lights is part of every lit material's shader, so a light coming and going would
+          rebuild all of them. */}
+      {strong && (
+        <>
+          <group position={[VENDORS.pitha.x, 0, VENDORS.pitha.z]} rotation={[0, VENDORS.pitha.facing, 0]}>
+            <pointLight position={[-1.1, 0.9, 0.4]} intensity={5} distance={5} decay={1.5} color="#ffc27a" />
+          </group>
+          <group position={[VENDORS.fuchka.x, 0, VENDORS.fuchka.z]} rotation={[0, VENDORS.fuchka.facing, 0]}>
+            <pointLight position={[-0.4, 1.8, 0.3]} intensity={6} distance={5.5} decay={1.5} color="#ffe9c2" />
+          </group>
+        </>
+      )}
       {tier !== "low" && <ParkedRickshaws />}
     </group>
   );
