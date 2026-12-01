@@ -8,7 +8,8 @@ import * as THREE from "three";
 
 import { horn } from "./audio";
 import { FirstModelsLoaded, FLEET, KIND_SIZE, moonlitReflections, NightReflections, PolesAndWires, VehicleBody } from "./Models";
-import { PassengerFigure, TripDirector, type TripEvents } from "./Passenger";
+import { TripDirector, type TripEvents } from "./Passenger";
+import { Crowd, PassengerPerson, PEOPLE_BODIES } from "./People";
 import { LightPool, PlaceView } from "./Places";
 import { getTier, initialTier, settingsFor, stepDown, type Tier, useTier } from "./quality";
 import Rain from "./Rain";
@@ -438,7 +439,7 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
     for (const off of PROBES) {
       const fx = Math.sin(rider.heading) * off;
       const fz = Math.cos(rider.heading) * off;
-      for (const list of [SOLIDS, TRAFFIC_BODIES]) {
+      for (const list of [SOLIDS, TRAFFIC_BODIES, PEOPLE_BODIES]) {
         const r = pushOut(nx + fx, nz + fz, 0.62, list);
         if (r.hit) {
           nx = r.x - fx;
@@ -754,7 +755,8 @@ export default function Scene({ events, wide, onLoaded }: { events: SceneEvents;
       {set.lights && <RideLight />}
       <Rickshaw />
       <Suspense fallback={null}>
-        <PassengerFigure />
+        <PassengerPerson />
+        <Crowd />
       </Suspense>
       <TripDirector events={events} />
       <Rain drops={set.rain} />

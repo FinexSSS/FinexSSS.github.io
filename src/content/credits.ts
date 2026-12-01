@@ -3,8 +3,12 @@ export type Credit = { use: string; title: string; author: string; href: string;
 
 const CC_BY = { licence: "CC BY 4.0", licenceHref: "https://creativecommons.org/licenses/by/4.0/" };
 const SF_STANDARD = { licence: "Sketchfab Standard", licenceHref: "https://sketchfab.com/licenses" };
+const MIT = { licence: "MIT", licenceHref: "https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md" };
+const CC0 = { licence: "CC0", licenceHref: "https://polyhaven.com/license" };
 
 export const credits: Credit[] = [
+  { use: "the people on the street", title: "Microsoft Rocketbox avatars and animations", author: "Microsoft", href: "https://github.com/microsoft/Microsoft-Rocketbox", ...MIT },
+  { use: "roads, walls, shutters, chairs, pots, tyres, night sky", title: "Poly Haven textures, models and HDRI", author: "Poly Haven", href: "https://polyhaven.com", ...CC0 },
   { use: "the rickshaw", title: "Rickshaw", author: "asrafullislamsiam", href: "https://sketchfab.com/3d-models/rickshaw-e9f24ba4a27a4072a6372ed9dc37dbba", ...CC_BY },
   { use: "the rickshaw puller", title: "opurbo", author: "Md tahin khan", href: "https://sketchfab.com/3d-models/opurbo-5ba59561bb7c435dbd83c75bb67e6013", ...CC_BY },
   { use: "the CNGs", title: "CNG", author: "asrafullislamsiam", href: "https://sketchfab.com/3d-models/cng-011baf8efab94b37988e16756951a2b1", ...CC_BY },

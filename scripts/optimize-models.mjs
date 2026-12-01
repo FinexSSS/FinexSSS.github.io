@@ -8,7 +8,7 @@
 import { mkdir, stat } from "node:fs/promises";
 import { NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
-import { compactPrimitive, dedup, flatten, getBounds, join, meshopt, palette, prune, simplify, textureCompress, transformPrimitive, weld } from "@gltf-transform/functions";
+import { compactPrimitive, dedup, flatten, getBounds, join, meshopt, palette, prune, resample, simplify, textureCompress, transformPrimitive, weld } from "@gltf-transform/functions";
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer";
 import sharp from "sharp";
 
@@ -50,6 +50,16 @@ const MODELS = {
   enamelpot: { path: "polyhaven/pot_enamel_01/pot_enamel_01.gltf", keepScale: true, ratio: 0.5, tex: 256, bumps: false },
   tyre: { path: "polyhaven/old_tyre/old_tyre.gltf", keepScale: true, ratio: 0.4, tex: 256, bumps: false },
   stool: { path: "polyhaven/folding_wooden_stool/folding_wooden_stool.gltf", keepScale: true, ratio: 0.5, tex: 256, bumps: false },
+  // People from Microsoft Rocketbox (MIT), converted from FBX in the browser (see the README in assets-src/rocketbox).
+  "person-m04": { path: "rocketbox/glb/Male_Adult_04.glb", height: 1.76, ratio: 1, tex: 512, bumps: false, skinned: true },
+  "person-m05": { path: "rocketbox/glb/Male_Adult_05.glb", height: 1.72, ratio: 1, tex: 512, bumps: false, skinned: true },
+  "person-m15": { path: "rocketbox/glb/Male_Adult_15.glb", height: 1.74, ratio: 1, tex: 512, bumps: false, skinned: true },
+  "person-m17": { path: "rocketbox/glb/Male_Adult_17.glb", height: 1.75, ratio: 1, tex: 512, bumps: false, skinned: true },
+  "person-f06": { path: "rocketbox/glb/Female_Adult_06.glb", height: 1.6, ratio: 1, tex: 512, bumps: false, skinned: true },
+  "person-f11": { path: "rocketbox/glb/Female_Adult_11.glb", height: 1.62, ratio: 1, tex: 512, bumps: false, skinned: true },
+  // Their animations, shared by everyone of the same build; long idles trimmed to 12 s.
+  "anims-m": { path: "rocketbox/glb/anims-m.glb", animOnly: true, trim: 12 },
+  "anims-f": { path: "rocketbox/glb/anims-f.glb", animOnly: true, trim: 12 },
   cng: { src: "cng", size: 2.65, turn: -1, ratio: 0.12, error: 0.015, tex: 256, bumps: false },
   corolla: { src: "2014_toyota_corolla_e180_eu_with_interior", size: 4.6, ratio: 0.35, tex: 256, bumps: false, drop: /steering|dashboard|fabric/i },
   hiace: { src: "2005_toyota_hiace", size: 4.7, turn: -1, ratio: 1, tex: 256, bumps: false, skinned: true },
@@ -183,6 +193,31 @@ function groupParts(parts) {
   };
 }
 
+/** Cut every animation after `limit` seconds (inputs shared between channels are handled once). */
+function trimAnimations(limit) {
+  return (doc) => {
+    if (!limit) return;
+    for (const anim of doc.getRoot().listAnimations()) {
+      const keepOf = new Map();
+      for (const sampler of anim.listSamplers()) {
+        const input = sampler.getInput();
+        if (keepOf.has(input)) continue;
+        const times = input.getArray();
+        let keep = times.length;
+        for (let i = 0; i < times.length; i++) if (times[i] > limit) { keep = i; break; }
+        keepOf.set(input, keep);
+      }
+      for (const sampler of anim.listSamplers()) {
+        const keep = keepOf.get(sampler.getInput());
+        const out = sampler.getOutput();
+        const size = out.getElementSize();
+        if (out.getCount() > keep) out.setArray(out.getArray().slice(0, keep * size));
+      }
+      for (const [input, keep] of keepOf) if (input.getCount() > keep) input.setArray(input.getArray().slice(0, keep));
+    }
+  };
+}
+
 /** Scale to real size, centre on x/z, stand on y = 0, and turn to face +z. */
 function normalise(cfg) {
   return (doc) => {
@@ -212,6 +247,13 @@ function normalise(cfg) {
 for (const [name, cfg] of Object.entries(MODELS)) {
   if (only && name !== only) continue;
   const doc = await io.read(cfg.path ? `assets-src/${cfg.path}` : `assets-src/unpacked/${cfg.src}/scene.gltf`);
+  if (cfg.animOnly) {
+    await doc.transform(trimAnimations(cfg.trim), resample(), prune(), meshopt({ encoder: MeshoptEncoder, level: "high" }));
+    await io.write(`public/models/${name}.glb`, doc);
+    const anims = doc.getRoot().listAnimations().map((a) => a.getName());
+    console.log(`${name.padEnd(9)} animations ${anims.join(", ")}  ${((await stat(`public/models/${name}.glb`)).size / 1024).toFixed(0)} KB`);
+    continue;
+  }
   // Without textures, unused texture coordinates go too, so the simplifier is not held back by seams.
   const steps = [strip(cfg.drop), foldFlatTextures(cfg), ...(cfg.flat ? [prune()] : []), dedup()];
   if (!cfg.skinned) steps.push(palette({ min: 3 }), flatten(), groupParts(cfg.parts), join());
