@@ -34,6 +34,10 @@ export const rider = {
   bellAt: 0,
   /** Current steering, -1 to 1, so the body leans into turns. */
   lean: 0,
+  /** Speeding up (positive) or braking (negative), -1 to 1, so the body tips back or forward. */
+  pitch: 0,
+  /** How hard the last knock was, 0 to 1, fading: shakes the camera. */
+  bump: 0,
   /** When the ride began (seconds, performance clock), for the opening camera move; NOT_STARTED
    * before that. (It can be negative: reduced motion skips the move by starting it in the past.) */
   startedAt: -1e9,

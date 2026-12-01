@@ -285,7 +285,7 @@ function Repair({ place }: { place: Place }) {
         <Placed name="chair" position={[-6, 0, place.d / 2 + 1.6]} turn={0.5} shadow={[0.7, 0.7]} />
         <Placed name="stool" position={[-4.9, 0, place.d / 2 + 2.3]} turn={-0.3} shadow={[0.6, 0.6]} />
       </Suspense>
-      <RepairBench x={-3.2} z={place.d / 2 + 1.25} />
+      <RepairBench x={2.2} z={place.d / 2 + 1.25} />
       <group position={[2.5, place.h + 4.2, 0.5]}>
       <mesh geometry={card}>
         <meshStandardMaterial color="#1a2433" roughness={0.6} />
@@ -300,7 +300,7 @@ function Repair({ place }: { place: Place }) {
 }
 
 /** Steam rising from a pot: soft points drifting up and spreading. */
-function Steam({ n = 18, height = 3.2, spread = 0.35, size = 1.1 }: { n?: number; height?: number; spread?: number; size?: number }) {
+export function Steam({ n = 18, height = 3.2, spread = 0.35, size = 1.1 }: { n?: number; height?: number; spread?: number; size?: number }) {
   const steam = useRef<THREE.Points>(null);
   const glow = useMemo(() => glowTexture("#f4f4f4"), []);
   const initial = useMemo(() => new Float32Array(n * 3), [n]);
@@ -327,10 +327,10 @@ function Steam({ n = 18, height = 3.2, spread = 0.35, size = 1.1 }: { n?: number
   );
 }
 
-type Item = { p: [number, number, number]; s?: [number, number, number]; r?: [number, number, number]; c?: string };
+export type Item = { p: [number, number, number]; s?: [number, number, number]; r?: [number, number, number]; c?: string };
 
 /** Small things repeated: one draw call for all of them, each with its own place, size and colour. */
-function Many({ items, geometry, material }: { items: Item[]; geometry: THREE.BufferGeometry; material: THREE.Material }) {
+export function Many({ items, geometry, material }: { items: Item[]; geometry: THREE.BufferGeometry; material: THREE.Material }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = ref.current;
@@ -351,8 +351,10 @@ function Many({ items, geometry, material }: { items: Item[]; geometry: THREE.Bu
   return <instancedMesh ref={ref} args={[geometry, material, items.length]} />;
 }
 
-/** The clay stove's fire: a glow at its mouth and on the ground that never quite settles. */
-function Fire({ x, z }: { x: number; z: number }) {
+/** A clay stove's fire (the stove `r` metres round): a glow at its mouth and on the ground that
+ * never quite settles. */
+export function Fire({ x, z, r = 0.62 }: { x: number; z: number; r?: number }) {
+  const k = r / 0.62;
   const mouth = useRef<THREE.MeshBasicMaterial>(null);
   const pool = useRef<THREE.MeshBasicMaterial>(null);
   const tex = useMemo(() => glowTexture("#ff8a2a"), []);
@@ -365,16 +367,16 @@ function Fire({ x, z }: { x: number; z: number }) {
   return (
     <group position={[x, 0, z]}>
       {/* The stove's mouth: a dark opening with embers glowing inside. */}
-      <mesh position={[0, 0.16, 0.625]}>
-        <planeGeometry args={[0.34, 0.24]} />
+      <mesh position={[0, 0.16 * k, r + 0.005]}>
+        <planeGeometry args={[0.34 * k, 0.24 * k]} />
         <meshBasicMaterial color="#1a0d08" />
       </mesh>
-      <mesh position={[0, 0.15, 0.63]}>
-        <planeGeometry args={[0.42, 0.3]} />
+      <mesh position={[0, 0.15 * k, r + 0.01]}>
+        <planeGeometry args={[0.42 * k, 0.3 * k]} />
         <meshBasicMaterial ref={mouth} map={tex} color="#ff7a1a" transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </mesh>
-      <mesh position={[0, 0.035, 1.1]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[2.6, 2.6]} />
+      <mesh position={[0, 0.035, r + 0.48]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[2.6 * k, 2.6 * k]} />
         <meshBasicMaterial ref={pool} map={tex} transparent opacity={0.5} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </mesh>
     </group>

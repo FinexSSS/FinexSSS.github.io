@@ -5,7 +5,7 @@
  */
 
 import { seeded } from "./textures";
-import { type Place, PLACES, POND, RING, ringPath, STALL } from "./world";
+import { type Place, PLACES, POND, RING, ringPath, STALL, VENDORS } from "./world";
 
 export type Solid = { x: number; z: number; r: number } | { x: number; z: number; hw: number; hd: number; rot: number };
 
@@ -97,7 +97,7 @@ function propsOf(p: Place): Solid[] {
       ];
     }
     case "repair":
-      return [localCircle(p, -6, front + 1.6, 0.42), localCircle(p, -4.9, front + 2.3, 0.35), localBox(p, -3.2, front + 1.25, 1.25, 0.65)];
+      return [localCircle(p, -6, front + 1.6, 0.42), localCircle(p, -4.9, front + 2.3, 0.35), localBox(p, 2.2, front + 1.25, 1.25, 0.65)];
     case "office":
       return [localCircle(p, 4.3, front + 1.05, 0.42)];
     case "painter":
@@ -141,6 +141,10 @@ export const SOLIDS: Solid[] = (() => {
     }
     out.push(localBox(p, 0, 0, p.w + 0.4, p.d + 0.4), ...propsOf(p));
   }
+  const { pitha, fuchka, rickshaws } = VENDORS;
+  out.push({ x: pitha.x + 0.1, z: pitha.z - 0.05, hw: 1.7, hd: 0.95, rot: pitha.facing });
+  out.push({ x: fuchka.x, z: fuchka.z, hw: 0.78, hd: 0.5, rot: fuchka.facing });
+  for (const r of rickshaws) out.push({ x: r.x, z: r.z, hw: 0.65, hd: 1.3, rot: r.heading });
   for (const l of LAMP_SPOTS) out.push({ x: l.x, z: l.z, r: 0.22 });
   for (const s of poleSpots()) out.push({ x: s.x, z: s.z, r: 0.3 });
   for (const t of TREE_SPOTS) out.push({ x: t.x, z: t.z, r: 0.35 * t.s });

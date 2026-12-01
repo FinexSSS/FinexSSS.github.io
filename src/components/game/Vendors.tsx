@@ -1,0 +1,181 @@
+"use client";
+
+/**
+ * Night life on the park side of the road, where there are no lamps or poles: a winter pitha
+ * stall with its clay stoves, a fuchka cart with a lit glass box, and rickshaws parked for the
+ * night. The people who run them are in People.tsx; solids.ts makes them solid.
+ */
+
+import { Suspense, useMemo } from "react";
+import * as THREE from "three";
+
+import { Placed } from "./Models";
+import { initialTier } from "./quality";
+import { Fire, type Item, LightPool, Many, Steam } from "./Places";
+import { boardTexture, glowTexture } from "./textures";
+import { VENDORS } from "./world";
+
+const unit = {
+  cylinder: new THREE.CylinderGeometry(1, 1, 1, 14),
+  box: new THREE.BoxGeometry(1, 1, 1),
+  sphere: new THREE.SphereGeometry(1, 8, 6),
+};
+
+/** A hurricane lantern: a glass chimney with a warm flame, and the light it throws. */
+function Lantern({ x, y, z }: { x: number; y: number; z: number }) {
+  const glow = useMemo(() => glowTexture("#ffc46b"), []);
+  return (
+    <group position={[x, y, z]}>
+      <mesh position={[0, 0.03, 0]} scale={[0.07, 0.06, 0.07]} geometry={unit.cylinder}>
+        <meshStandardMaterial color="#5a4b3a" metalness={0.6} roughness={0.5} />
+      </mesh>
+      <mesh position={[0, 0.15, 0]} scale={[0.05, 0.16, 0.05]} geometry={unit.cylinder}>
+        <meshBasicMaterial color="#ffd48a" toneMapped={false} />
+      </mesh>
+      <sprite position={[0, 0.16, 0]} scale={[0.9, 0.9, 0.9]}>
+        <spriteMaterial map={glow} transparent opacity={0.75} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </sprite>
+    </group>
+  );
+}
+
+/** Winter pitha: two clay stoves with pots of bhapa pitha steaming under cloth, a tray of them,
+ * a sack on the ground, a crate to sit on, a lantern. */
+function PithaStall({ strong }: { strong: boolean }) {
+  const { x, z, facing } = VENDORS.pitha;
+  const items = useMemo(
+    () => ({
+      // Bhapa pithas on the tray, and chitoi pithas stacked beside them.
+      pithas: [
+        ...Array.from({ length: 9 }, (_, i): Item => ({ p: [1.05 + (i % 3) * 0.12, 0.44, -0.12 + Math.floor(i / 3) * 0.12], s: [0.05, 0.03, 0.05], c: "#f3ede0" })),
+        ...Array.from({ length: 5 }, (_, i): Item => ({ p: [1.42, 0.43 + i * 0.022, 0.02], s: [0.07, 0.02, 0.07], c: "#e9d3a6" })),
+      ],
+    }),
+    [],
+  );
+  return (
+    <group position={[x, 0, z]} rotation={[0, facing, 0]}>
+      {/* A jute sack on the ground under everything. */}
+      <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[3.2, 1.9]} />
+        <meshStandardMaterial color="#7a6440" roughness={1} />
+      </mesh>
+      {[-0.45, 0.35].map((sx) => (
+        <group key={sx} position={[sx, 0, 0.1]}>
+          <mesh position={[0, 0.16, 0]} scale={[0.32, 0.32, 0.32]} geometry={unit.cylinder}>
+            <meshStandardMaterial color="#8d4f33" roughness={1} />
+          </mesh>
+          <mesh position={[0, 0.42, 0]} scale={[0.24, 0.2, 0.24]} geometry={unit.cylinder}>
+            <meshStandardMaterial color="#9aa0a6" metalness={0.6} roughness={0.4} />
+          </mesh>
+          {/* The cloth the pithas steam in. */}
+          <mesh position={[0, 0.53, 0]} scale={[0.27, 0.03, 0.27]} geometry={unit.cylinder}>
+            <meshStandardMaterial color="#efe9dc" roughness={0.95} />
+          </mesh>
+          <group position={[0, 0.55, 0]}>
+            <Steam n={10} height={1.6} spread={0.18} size={0.55} />
+          </group>
+          <Fire x={0} z={0} r={0.32} />
+        </group>
+      ))}
+      {/* The tray on a crate, and the stool the seller sits on. */}
+      <mesh position={[1.2, 0.2, 0]} scale={[0.6, 0.4, 0.5]} geometry={unit.box}>
+        <meshStandardMaterial color="#6b4b2e" roughness={0.9} />
+      </mesh>
+      <mesh position={[1.2, 0.41, 0]} scale={[0.29, 0.015, 0.29]} geometry={unit.cylinder}>
+        <meshStandardMaterial color="#b8bcc0" metalness={0.7} roughness={0.35} />
+      </mesh>
+      <Many geometry={unit.cylinder} material={plain} items={items.pithas} />
+      <Lantern x={-1.3} y={0} z={0.35} />
+      {strong && <pointLight position={[-1.1, 0.9, 0.4]} intensity={5} distance={5} decay={1.5} color="#ffc27a" />}
+      <LightPool x={0} z={0.4} size={4.5} colour="#ffb768" opacity={0.45} />
+      {/* A crate to sit on, beside the stoves. */}
+      <mesh position={[-1.0, 0.21, -0.5]} rotation={[0, 0.5, 0]} scale={[0.46, 0.42, 0.4]} geometry={unit.box}>
+        <meshStandardMaterial color="#7d5a36" roughness={0.9} />
+      </mesh>
+    </group>
+  );
+}
+
+const plain = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.7 });
+const glass = new THREE.MeshStandardMaterial({ color: "#e4f2ff", transparent: true, opacity: 0.22, roughness: 0.05, depthWrite: false });
+
+/** A fuchka cart: a painted wooden box on bicycle wheels, a glass case of fuchka lit by a bulb. */
+function FuchkaCart({ strong }: { strong: boolean }) {
+  const { x, z, facing } = VENDORS.fuchka;
+  const board = useMemo(() => boardTexture("ফুচকা · চটপটি", "ফুচকা ৫০৳ · চটপটি ৪০৳", "#ffe9a8", "#1d4e89", "#c2185b"), []);
+  const bulb = useMemo(() => glowTexture("#fff0c8"), []);
+  const puffs = useMemo(
+    () =>
+      Array.from({ length: 26 }, (_, i): Item => {
+        const row = Math.floor(i / 9);
+        return { p: [-0.32 + (i % 9) * 0.08, 1.07 + row * 0.06, -0.08 + (row % 2) * 0.05], s: [0.038, 0.034, 0.038], c: i % 5 ? "#d9a85b" : "#c98f45" };
+      }),
+    [],
+  );
+  return (
+    <group position={[x, 0, z]} rotation={[0, facing, 0]}>
+      {/* The wooden box and its painted board, facing the road. */}
+      <mesh position={[0, 0.62, 0]} scale={[1.4, 0.7, 0.75]} geometry={unit.box}>
+        <meshStandardMaterial color="#8a3b2a" roughness={0.85} />
+      </mesh>
+      <mesh position={[0, 0.62, 0.38]}>
+        <planeGeometry args={[1.25, 0.39]} />
+        <meshStandardMaterial map={board} roughness={0.8} emissiveMap={board} emissive="#ffffff" emissiveIntensity={0.25} />
+      </mesh>
+      <mesh position={[0, 0.98, 0]} scale={[1.44, 0.03, 0.79]} geometry={unit.box}>
+        <meshStandardMaterial color="#5a2a1e" roughness={0.8} />
+      </mesh>
+      {/* Two bicycle wheels and a leg. */}
+      {[-0.5, 0.5].map((wx) => (
+        <mesh key={wx} position={[wx, 0.3, 0.42]} rotation={[0, 0, Math.PI / 2]}>
+          <torusGeometry args={[0.28, 0.025, 6, 18]} />
+          <meshStandardMaterial color="#222" roughness={0.7} />
+        </mesh>
+      ))}
+      <mesh position={[0, 0.14, -0.3]} scale={[0.04, 0.28, 0.04]} geometry={unit.cylinder}>
+        <meshStandardMaterial color="#333" />
+      </mesh>
+      {/* The glass case, the fuchka inside it, a bowl of chotpoti and the bulb on a stick. */}
+      <mesh position={[0, 1.2, -0.05]} scale={[0.9, 0.42, 0.48]} geometry={unit.box} material={glass} />
+      <Many geometry={unit.sphere} material={plain} items={puffs} />
+      <mesh position={[0.52, 1.06, 0.18]} scale={[0.16, 0.1, 0.16]} geometry={unit.cylinder}>
+        <meshStandardMaterial color="#c9c4ba" metalness={0.5} roughness={0.4} />
+      </mesh>
+      <mesh position={[-0.62, 1.4, -0.3]} scale={[0.02, 0.85, 0.02]} geometry={unit.cylinder}>
+        <meshStandardMaterial color="#444" />
+      </mesh>
+      <mesh position={[-0.62, 1.84, -0.22]} scale={[0.05, 0.05, 0.05]} geometry={unit.sphere}>
+        <meshBasicMaterial color="#fff4d6" toneMapped={false} />
+      </mesh>
+      <sprite position={[-0.62, 1.84, -0.22]} scale={[0.5, 0.5, 0.5]}>
+        <spriteMaterial map={bulb} transparent opacity={0.7} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </sprite>
+      {strong && <pointLight position={[-0.4, 1.8, 0.3]} intensity={6} distance={5.5} decay={1.5} color="#ffe9c2" />}
+      <LightPool x={0} z={0.6} size={5} colour="#ffe6b0" opacity={0.42} />
+    </group>
+  );
+}
+
+/** Rickshaws parked for the night at the kerb. */
+function ParkedRickshaws() {
+  return (
+    <Suspense fallback={null}>
+      {VENDORS.rickshaws.map((r, i) => (
+        <Placed key={i} name="rickshaw" position={[r.x, 0, r.z]} turn={r.heading} shadow={[1.3, 2.7]} />
+      ))}
+    </Suspense>
+  );
+}
+
+export default function Vendors() {
+  // A real light at each on strong devices; elsewhere the glow on the ground has to do.
+  const strong = initialTier() === "high";
+  return (
+    <group>
+      <PithaStall strong={strong} />
+      <FuchkaCart strong={strong} />
+      <ParkedRickshaws />
+    </group>
+  );
+}

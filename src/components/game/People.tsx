@@ -19,7 +19,7 @@ import { initialTier, settingsFor, type Tier } from "./quality";
 import { pushOut, roadside, SOLIDS } from "./solids";
 import { getUi, rider } from "./state";
 import { glowTexture, glyphTexture, seeded } from "./textures";
-import { type PlaceKind, PLACES, POND, RING, STALL } from "./world";
+import { type PlaceKind, PLACES, POND, RING, STALL, VENDORS } from "./world";
 
 export const PEOPLE = ["m15", "f06", "m17", "m04", "f11", "m05"] as const;
 type Who = (typeof PEOPLE)[number];
@@ -197,6 +197,19 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     return person;
   };
 
+  /** Someone at a spot in the street's own coordinates, turned `heading`, raised `y` (a seat). */
+  const atWorld = (x: number, z: number, heading: number, w: Who, clip: Clip, y = 0) => {
+    const person = make(w);
+    person.root.position.set(x, y, z);
+    person.root.rotation.y = heading;
+    person.play(clip, 0, rand());
+    still.push(person);
+    return person;
+  };
+  /** A spot measured in a vendor's own space (x across, z towards the road). */
+  const near = (v: { x: number; z: number; facing: number }, lx: number, lz: number, turn: number, w: Who, clip: Clip) =>
+    atWorld(v.x + lx * Math.cos(v.facing) + lz * Math.sin(v.facing), v.z - lx * Math.sin(v.facing) + lz * Math.cos(v.facing), v.facing + turn, w, clip);
+
   add(POND_LOOP, pick(1), 0, 1, 1.1);
   add(FOOTPATH, pick(2), FOOTPATH.total * 0.18, -1, WALK_SPEED);
   if (!light) {
@@ -217,16 +230,23 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     if (drinker && hand && finger) cups.push({ person: drinker, hand, finger, mesh: new THREE.Mesh(CUP, CUP_MATERIAL) });
     // Along the street, people at work.
     at("repair", { x: -8.2, z: 1.4, turn: 0.6 }, pickOf("m05"), "phone");
-    at("repair", { x: -3.2, z: 0.5, turn: 0 }, pickOf("m04"), "worktable");
+    at("repair", { x: 2.2, z: 0.5, turn: 0 }, pickOf("m04"), "worktable");
     at("painter", { x: 4.55, z: 2.95, turn: 2.23 }, pickOf("m17"), "work");
-    at("depot", { x: 0, z: 0.7, turn: 0 }, pickOf("m15"), "work");
+    at("depot", { x: 10.0, z: 1.9, turn: -Math.PI / 2 }, pickOf("m15"), "work");
     at("school", { x: 7.45, z: 3.4, turn: -1.34 }, pickOf("m05"), "talk");
+    // The pitha seller on her crate by the stoves, the fuchka-wala behind his cart.
+    near(VENDORS.pitha, -1.0, -0.5, 0.5, pickOf("f11"), "sit");
+    near(VENDORS.fuchka, 0, -0.62, 0, pickOf("m04"), "work");
   }
   if (full) {
     at("stall", STALL.chairSitter, pickOf("f06"), "sit");
     at("school", { x: 3.7, z: 4.28, turn: Math.PI - 0.05 }, pickOf("f06"), "sit");
     at("garage", { x: -3.5, z: 3.1, turn: -Math.PI / 2 }, pickOf("m04"), "worktable");
     at("office", { x: 4.3, z: 1.05, turn: -0.3 }, pickOf("m17"), "sit");
+    // Someone eating fuchka at the cart, and a puller resting in his parked rickshaw.
+    near(VENDORS.fuchka, 0.55, 1.05, Math.PI, pickOf("m15"), "drink");
+    const r = VENDORS.rickshaws[0];
+    atWorld(r.x + SEAT.z * Math.sin(r.heading), r.z + SEAT.z * Math.cos(r.heading), r.heading, pickOf("m05"), "sit", SEAT.y);
   }
   return { walkers, still, cups };
 }

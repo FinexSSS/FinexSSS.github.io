@@ -152,6 +152,19 @@ export const FIREFLIES: { x: number; z: number }[] = [
 export const START = { x: -46, z: 38, heading: Math.PI / 2 };
 
 /**
+ * On the park side of the road, where there are no lamps or poles: a winter pitha stall, a fuchka
+ * cart, and rickshaws parked for the night. `facing` and `heading` as for places (0 faces +z).
+ */
+export const VENDORS = {
+  pitha: { x: -15, z: 30.6, facing: 0 },
+  fuchka: { x: 12, z: -30.6, facing: Math.PI },
+  rickshaws: [
+    { x: 12.5, z: 30.4, heading: 0.55 },
+    { x: 14.7, z: 30.4, heading: 0.55 },
+  ],
+};
+
+/**
  * The khichuri and cha stall, measured from the shop's wall: x along it, z out towards the road
  * (Places.tsx draws it, solids.ts makes it solid, People.tsx puts the people in it). A cook
  * stirs a big pot of khichuri on a clay stove; the cha-wala stands behind a counter of biscuit
@@ -171,7 +184,7 @@ export const STALL = {
     { x: 4.3, z: 2.65 },
   ],
   lpg: { x: -0.95, z: 0.45 },
-  pulsar: { x: 6.7, z: 3.4, turn: -1.25 },
+  pulsar: { x: 5.75, z: 3.5, turn: -1.25 },
   /** Who is where, and which way they face (turned from the shop's own facing; 0 faces the road). */
   cook: { x: -2.3, z: 0.42, turn: 0 },
   chawala: { x: 1.2, z: 0.4, turn: 0.15 },

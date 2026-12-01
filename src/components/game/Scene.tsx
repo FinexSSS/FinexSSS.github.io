@@ -6,7 +6,7 @@ import { ToneMappingMode } from "postprocessing";
 import { Suspense, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
-import { horn } from "./audio";
+import { horn, thud } from "./audio";
 import { FirstModelsLoaded, FLEET, KIND_SIZE, moonlitReflections, NightReflections, PolesAndWires, VehicleBody } from "./Models";
 import { TripDirector, type TripEvents } from "./Passenger";
 import { Crowd, PassengerPerson, PEOPLE_BODIES } from "./People";
@@ -14,6 +14,7 @@ import { LightPool, PlaceView } from "./Places";
 import { getTier, initialTier, settingsFor, stepDown, type Tier, useTier } from "./quality";
 import Rain from "./Rain";
 import Rickshaw from "./Rickshaw";
+import Vendors from "./Vendors";
 import { LAMP_SPOTS, pushOut, SOLIDS, TREE_SPOTS } from "./solids";
 import { type Surface, useSurface } from "./Surfaces";
 import { catchFirefly, getUi, input, markFound, NOT_STARTED, photo, rider, setUi, unlock } from "./state";
@@ -434,7 +435,9 @@ const PROBES = [0.85, 0, -0.85];
 /** Riding: input, a little physics, collisions, arriving at places, and the camera. */
 function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
   // Auto-riding: how long it has been stuck, and how long it is backing out.
-  const unstick = useRef({ slow: 0, reverse: 0, side: 1 });
+  const unstick = useRef({ slow: 0, reverse: 0, side: 1, stopping: false });
+  // The handlebar's eased position, where the camera is pointing, and when the last knock sounded.
+  const drive = useRef({ steer: 0, yaw: Number.NaN, thudAt: 0 });
   const look = useMemo(() => new THREE.Vector3(), []);
   const crane = useMemo(() => ({ pos: new THREE.Vector3(), look: new THREE.Vector3(), follow: new THREE.Vector3() }), []);
   // Stopped at a place, the camera eases round to face it: how far (0 to 1), and for how long the
@@ -453,18 +456,28 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
     let throttle = ui.started ? THREE.MathUtils.clamp(manualThrottle, -1, 1) : 0;
     let steer = ui.started ? THREE.MathUtils.clamp(manualSteer, -1, 1) : 0;
 
-    if (throttle !== 0 || steer !== 0) rider.route = [];
-    if (!rider.route.length) unstick.current = { slow: 0, reverse: 0, side: 1 };
+    const manual = throttle !== 0 || steer !== 0;
+    if (manual) rider.route = [];
+    if (!rider.route.length) {
+      // Arrived by itself: brake to a stop (unless someone takes the handlebars).
+      const stopping = unstick.current.stopping && !manual && Math.abs(rider.speed) > 0.3;
+      unstick.current = { slow: 0, reverse: 0, side: 1, stopping };
+      if (stopping) throttle = -Math.sign(rider.speed);
+    }
     if (rider.route.length && ui.started) {
       const next = rider.route[0];
       const dx = next.x - rider.x;
       const dz = next.z - rider.z;
       const dist = Math.hypot(dx, dz);
       if (dist < (rider.route.length > 1 ? 4.5 : 2.5)) rider.route.shift();
+      if (!rider.route.length) unstick.current.stopping = true;
       const want = Math.atan2(dx, dz);
       const diff = Math.atan2(Math.sin(want - rider.heading), Math.cos(want - rider.heading));
       steer = THREE.MathUtils.clamp(diff * 2.2, -1, 1);
-      throttle = rider.route.length <= 1 && dist < 8 ? 0.35 : Math.abs(diff) > 1.2 ? 0.4 : 1;
+      // A speed to aim for: slow for sharp turns, slowing down to arrive; brake if above it.
+      let aim = Math.abs(diff) > 1.2 ? 2.5 : Math.abs(diff) > 0.5 ? 5 : 10;
+      if (rider.route.length <= 1) aim = Math.min(aim, 1.5 + dist * 0.7);
+      throttle = rider.speed > aim + 0.8 ? -0.8 : rider.speed < aim ? 1 : 0.25;
       // Look ahead: steer round anything solid in the way (lamp posts, props, people, traffic).
       // In the final few metres only people and traffic count, so the goal itself is never avoided.
       const fx = Math.sin(rider.heading);
@@ -496,18 +509,29 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
       } else u.slow = 0;
     }
 
-    // Speed: pedal power, drag, and a gentle brake when nothing is pressed.
-    const max = 12.5;
-    rider.speed += throttle * (throttle > 0 ? 7 : 9) * dt;
-    rider.speed -= rider.speed * (throttle === 0 ? 1.6 : 0.35) * dt;
-    rider.speed = THREE.MathUtils.clamp(rider.speed, -4, max);
-    if (Math.abs(rider.speed) < 0.02 && throttle === 0) rider.speed = 0;
-    const grip = Math.min(1, Math.abs(rider.speed) / 3.5) * Math.sign(rider.speed || 1);
-    rider.heading += steer * 1.9 * grip * dt;
-    rider.lean = THREE.MathUtils.lerp(rider.lean, steer * Math.min(1, Math.abs(rider.speed) / 6), 0.15);
+    // The handlebar turns smoothly: keys are all or nothing, hands are not.
+    const d = drive.current;
+    d.steer += (steer - d.steer) * Math.min(1, dt * (Math.abs(steer) > Math.abs(d.steer) ? 7 : 10));
+    // Pedalling: strong from a standstill, fading towards top speed (about 30 km/h). The brake is
+    // stronger. Let go and it rolls on for a while.
+    const max = 10.5;
+    const v = rider.speed;
+    let accel = 0;
+    if (throttle > 0) accel = v < -0.2 ? 9 * throttle : throttle * 6 * (1 - Math.min(1, v / max) ** 2);
+    else if (throttle < 0) accel = v > 0.2 ? 9 * throttle : throttle * 3 * (1 - Math.min(1, -v / 3) ** 2);
+    const drag = Math.min(Math.abs(v) / dt, throttle === 0 ? 0.6 + Math.abs(v) * 0.22 : 0.25 + Math.abs(v) * 0.07);
+    rider.speed = THREE.MathUtils.clamp(v + (accel - Math.sign(v) * drag) * dt, -3, max);
+    if (Math.abs(rider.speed) < 0.03 && throttle === 0) rider.speed = 0;
+    rider.pitch += (THREE.MathUtils.clamp(accel / 9, -1, 1) - rider.pitch) * Math.min(1, dt * 4);
+    // It turns like a tricycle: about its back axle, the front wheel turning less at speed.
+    const wheel = d.steer * THREE.MathUtils.lerp(0.75, 0.22, Math.min(1, Math.abs(rider.speed) / max));
+    rider.heading += ((rider.speed * Math.tan(wheel)) / 1.6) * dt;
+    rider.lean = THREE.MathUtils.lerp(rider.lean, d.steer * Math.min(1, Math.abs(rider.speed) / 6), 0.15);
 
-    let nx = rider.x + Math.sin(rider.heading) * rider.speed * dt;
-    let nz = rider.z + Math.cos(rider.heading) * rider.speed * dt;
+    const wantX = rider.x + Math.sin(rider.heading) * rider.speed * dt;
+    const wantZ = rider.z + Math.cos(rider.heading) * rider.speed * dt;
+    let nx = wantX;
+    let nz = wantZ;
     let hit = false;
     for (const off of PROBES) {
       const fx = Math.sin(rider.heading) * off;
@@ -521,7 +545,29 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
         }
       }
     }
-    if (hit) rider.speed *= 0.55;
+    if (hit) {
+      // How head-on it was: 0 for a scrape along a wall, 1 for straight into it.
+      const px = nx - wantX;
+      const pz = nz - wantZ;
+      const pl = Math.hypot(px, pz);
+      const dir = Math.sign(rider.speed) || 1;
+      const head = pl > 1e-6 ? (-(Math.sin(rider.heading) * px + Math.cos(rider.heading) * pz) / pl) * dir : 0;
+      const hard = Math.abs(rider.speed);
+      if (head > 0.55 && hard > 2.5) {
+        // A real knock: it bounces back a little, with a thud and a shake.
+        rider.speed = -rider.speed * 0.22;
+        rider.bump = Math.min(1, hard / 9);
+        const now = performance.now() / 1000;
+        if (now - d.thudAt > 0.4) {
+          thud(hard / 9);
+          d.thudAt = now;
+        }
+      } else {
+        // A scrape slows it, more the more head-on, and it slides along.
+        rider.speed *= Math.exp(-dt * (0.6 + 6 * Math.max(0, head)));
+      }
+    }
+    rider.bump = Math.max(0, rider.bump - dt * 2.5);
     nx = THREE.MathUtils.clamp(nx, -BOUNDS.x, BOUNDS.x);
     nz = THREE.MathUtils.clamp(nz, -BOUNDS.z, BOUNDS.z);
     rider.distance += Math.hypot(nx - rider.x, nz - rider.z);
@@ -546,14 +592,24 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
       camera.lookAt(photo.lx, photo.ly, photo.lz);
       return;
     }
-    // Camera: behind and above, eased, a little higher and further on narrow screens.
-    const fx = Math.sin(rider.heading);
-    const fz = Math.cos(rider.heading);
-    const back = wide ? 10 : 13;
-    let up = wide ? 5.2 : 7;
+    // Camera: behind and above (higher and further on narrow screens), swinging round after the
+    // rickshaw a little late, and pulling back and widening as it speeds up.
+    if (Number.isNaN(d.yaw)) d.yaw = rider.heading;
+    d.yaw += Math.atan2(Math.sin(rider.heading - d.yaw), Math.cos(rider.heading - d.yaw)) * Math.min(1, dt * 3.2);
+    const fx = Math.sin(d.yaw);
+    const fz = Math.cos(d.yaw);
+    const sp = Math.abs(rider.speed);
+    const back = (wide ? 10 : 13) + sp * 0.16;
+    let up = (wide ? 5.2 : 7) + sp * 0.05;
     let cx = rider.x - fx * back;
     let cz = rider.z - fz * back;
-    look.set(rider.x + fx * 5, 1.4, rider.z + fz * 5);
+    look.set(rider.x + Math.sin(rider.heading) * 5, 1.4, rider.z + Math.cos(rider.heading) * 5);
+    const cam = camera as THREE.PerspectiveCamera;
+    const fov = (wide ? 55 : 62) + sp * 0.55;
+    if (Math.abs(cam.fov - fov) > 0.05) {
+      cam.fov += (fov - cam.fov) * Math.min(1, dt * 3);
+      cam.updateProjectionMatrix();
+    }
 
     // Standing still at a shop, the view swings round to its front (and, with the story open
     // beside it, keeps the shop clear of the panel). Any key brings it straight back.
@@ -602,6 +658,11 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
     camera.position.y += (up - camera.position.y) * ease;
     camera.position.z += (cz - camera.position.z) * ease;
     camera.lookAt(look);
+    if (rider.bump > 0) {
+      const k = rider.bump * rider.bump * 0.12;
+      camera.position.x += (Math.random() - 0.5) * k;
+      camera.position.y += (Math.random() - 0.5) * k;
+    }
   });
   return null;
 }
@@ -798,7 +859,9 @@ export function routeTo(slug: string) {
   const ring = ringPath(4);
   const nearest = (x: number, z: number) =>
     ring.reduce((best, p, i) => (Math.hypot(p.x - x, p.z - z) < Math.hypot(ring[best].x - x, ring[best].z - z) ? i : best), 0);
-  let goal = { x: place.anchor.x, z: place.anchor.z };
+  // Shops: stop on the road at the kerb, not on the pavement among their chairs and customers.
+  let goal = { x: place.x + Math.sin(place.facing) * (place.d / 2 + 6.6), z: place.z + Math.cos(place.facing) * (place.d / 2 + 6.6) };
+  if (place.kind === "tree") goal = { x: place.anchor.x, z: place.anchor.z };
   if (place.kind === "pond") {
     const edges = [
       { x: 0, z: POND.rz + 4 },
@@ -859,6 +922,7 @@ export default function Scene({ events, wide, onLoaded }: { events: SceneEvents;
       <Traffic fleet={fleet} />
       {set.lights && <RideLight />}
       <Rickshaw />
+      <Vendors />
       <Suspense fallback={null}>
         <PassengerPerson />
         <Crowd />

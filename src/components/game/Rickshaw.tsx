@@ -160,6 +160,8 @@ export default function Rickshaw() {
     if (body.current) {
       body.current.position.y = Math.abs(Math.sin(spin.current * 0.5)) * 0.015 * Math.min(1, Math.abs(rider.speed) / 4) + (ringing ? Math.sin((t - rider.bellAt) * 40) * 0.03 : 0);
       body.current.rotation.z = THREE.MathUtils.lerp(body.current.rotation.z, -rider.lean * 0.05, 0.1);
+      // Nose up a touch when pulling away, down when braking.
+      body.current.rotation.x = THREE.MathUtils.lerp(body.current.rotation.x, -rider.pitch * 0.035, 0.15);
     }
   });
 

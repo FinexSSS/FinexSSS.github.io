@@ -68,6 +68,14 @@ function farBell(volume: number) {
   }
 }
 
+/** Riding into something: a dull knock, louder the harder the hit. */
+export function thud(strength: number) {
+  const v = Math.max(0.25, Math.min(1, strength));
+  tone(90, 0, 0.22, 0.3 * v, "sine", 300);
+  tone(150, 0, 0.09, 0.14 * v, "triangle", 700);
+  tone(60, 0.02, 0.25, 0.18 * v, "sine", 200);
+}
+
 /** Arriving at a project. */
 export function chime() {
   [659, 880, 1175].forEach((f, i) => tone(f, i * 0.09, 0.6, 0.08, "triangle"));
