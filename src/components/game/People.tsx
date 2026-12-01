@@ -53,7 +53,13 @@ function useAssets(): Assets {
       bodies[w] = loaded[i];
       singlePass(loaded[i].scene);
     });
-    return { bodies, clips: { m: loaded[who.length].animations, f: loaded[who.length + 1].animations } };
+    // The clips also move a "footsteps" helper the bodies do not have; three.js warns about every
+    // such track, for every person, so it goes.
+    const clean = (clips: THREE.AnimationClip[]) => {
+      for (const c of clips) c.tracks = c.tracks.filter((k) => !k.name.startsWith("Bip01_Footsteps"));
+      return clips;
+    };
+    return { bodies, clips: { m: clean(loaded[who.length].animations), f: clean(loaded[who.length + 1].animations) } };
   }, [loaded, who]);
 }
 

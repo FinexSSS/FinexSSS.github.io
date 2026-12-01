@@ -17,7 +17,7 @@ import Rickshaw from "./Rickshaw";
 import Vendors from "./Vendors";
 import { LAMP_SPOTS, pushOut, SOLIDS, TREE_SPOTS } from "./solids";
 import { type Surface, useSurface } from "./Surfaces";
-import { catchFirefly, getUi, input, markFound, NOT_STARTED, photo, rider, setUi, unlock } from "./state";
+import { catchFirefly, getUi, input, markFound, NOT_STARTED, photo, rider, setUi, unlock, view } from "./state";
 import { facadeGlowTexture, facadeTexture, glowTexture, seeded } from "./textures";
 import { BOUNDS, FIREFLIES, PLACES, POND, RING, ringPath } from "./world";
 
@@ -623,7 +623,7 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
     const place = near ? PLACES.find((p) => p.slug === near) : undefined;
     const still = throttle === 0 && steer === 0 && Math.abs(rider.speed) < 0.4 && ui.started;
     f.still = still ? f.still + dt : 0;
-    const want = place && place.kind !== "pond" && place.kind !== "tree" && f.still > 0.7 ? 1 : 0;
+    const want = place && place.kind !== "pond" && place.kind !== "tree" && (f.still > 0.7 || (ui.open === place.slug && Math.abs(rider.speed) < 1)) ? 1 : 0;
     if (place && want) {
       const nx = Math.sin(place.facing);
       const nz = Math.cos(place.facing);
@@ -632,12 +632,16 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
       const front = { x: place.x + nx * (place.d / 2), z: place.z + nz * (place.d / 2) };
       // Stand on the rickshaw's side of the shop, a little along the street.
       const side = (rider.x - front.x) * tx + (rider.z - front.z) * tz > 0 ? 1 : -1;
-      const shift = ui.open && wide ? 3.2 : 0;
-      f.x = front.x + nx * 12.5 + tx * side * 2.5;
-      f.z = front.z + nz * 12.5 + tz * side * 2.5;
-      f.y = 3.4;
+      // With the story open the camera comes in closer: beside the panel on a wide screen, the shop
+      // kept high in the picture above the sheet on a narrow one.
+      const open = ui.open === place.slug;
+      const shift = open && wide ? 2.6 : 0;
+      const away = open ? 8.5 : 12.5;
+      f.x = front.x + nx * away + tx * side * 2;
+      f.z = front.z + nz * away + tz * side * 2;
+      f.y = open ? 2.7 : 3.4;
       f.lx = front.x + nx * 2 + tx * shift;
-      f.ly = 2.2;
+      f.ly = open && !wide ? 0.6 : 2.2;
       f.lz = front.z + nz * 2 + tz * shift;
     }
     f.amount += (want - f.amount) * (1 - Math.exp(-dt * (want ? 1.4 : 5)));
@@ -904,7 +908,14 @@ export default function Scene({ events, wide, onLoaded }: { events: SceneEvents;
       dpr={Math.min(typeof window === "undefined" ? 1 : window.devicePixelRatio, set.dpr)}
       gl={{ antialias: false, stencil: false, powerPreference: "high-performance" }}
       aria-hidden="true"
-      onCreated={({ gl, camera, scene }) => {
+      onCreated={({ gl, camera, scene, get }) => {
+        const p = new THREE.Vector3();
+        view.toScreen = (x, y, z) => {
+          const { camera: cam, size } = get();
+          p.set(x, y, z).project(cam);
+          if (p.z > 1) return null;
+          return { x: ((p.x + 1) / 2) * size.width + size.left, y: ((1 - p.y) / 2) * size.height + size.top };
+        };
         // Development aid (see Game.tsx): renderer, camera and scene for screenshot scripts.
         const w = window as unknown as { __photo?: Record<string, unknown> };
         if (w.__photo) Object.assign(w.__photo, { gl, camera, scene });

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ViewTransition } from "react";
 
 import Cover, { hasCover } from "@/components/Cover";
 import type { Project } from "@/content/projects";
@@ -18,10 +19,13 @@ export default function ProjectCard({ project, wide = false }: { project: Projec
             wide ? "md:flex md:w-[58%] md:shrink-0 md:items-center md:border-r md:border-b-0" : ""
           }`}
         >
-          <Cover
-            slug={project.slug}
-            className="block aspect-[16/9] h-full w-full transition-transform duration-700 ease-out motion-safe:group-hover:scale-[1.03]"
-          />
+          {/* The cover carries over into the project's page. */}
+          <ViewTransition name={`hero-${project.slug}`} share="morph" default="none">
+            <Cover
+              slug={project.slug}
+              className="block aspect-[16/9] h-full w-full transition-transform duration-700 ease-out motion-safe:group-hover:scale-[1.03]"
+            />
+          </ViewTransition>
         </div>
       )}
       <div className={`flex flex-1 flex-col p-5 sm:p-6 ${wide ? "md:justify-center md:p-8" : ""}`}>

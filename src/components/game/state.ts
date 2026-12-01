@@ -10,6 +10,9 @@ import { useSyncExternalStore } from "react";
 
 import { FIREFLIES, PLACES, START } from "./world";
 
+/** Where a point in the street is on the screen, in CSS pixels; set by the scene once it runs. */
+export const view: { toScreen: ((x: number, y: number, z: number) => { x: number; y: number } | null) | null } = { toScreen: null };
+
 /** A fixed camera for close-up screenshots while developing; only switched on with ?photo in the URL. */
 export const photo = { on: false, x: 0, y: 0, z: 0, lx: 0, ly: 0, lz: 0, spin: null as number | null };
 

@@ -1,15 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, ViewTransition } from "react";
 
 import { bySlug, media } from "@/content/projects";
 
 import { bell, setMuted, setRainSound, wakeAudio } from "./audio";
 import { accentOf } from "./Places";
 import { routeTo } from "./Scene";
-import { getUi, input, rider, setUi, unlock, useUi } from "./state";
-import { BOUNDS, FIREFLIES, PLACES, POND, RING } from "./world";
+import { getUi, input, rider, setUi, unlock, useUi, view } from "./state";
+import { BOUNDS, FIREFLIES, PLACES, POND, RING, signOf } from "./world";
 
 // Solid, not frosted: a backdrop blur over the moving street costs a full-screen blur every frame.
 const glass = "border border-white/10 bg-[#0b1020]/[0.88] shadow-[0_8px_30px_rgba(0,0,0,0.4)]";
@@ -249,72 +249,130 @@ function Peek({ touch }: { touch: boolean }) {
   );
 }
 
+/** Where a place's story grows out of on screen: its sign, or the middle of the bottom edge. */
+function originOf(slug: string) {
+  const place = PLACES.find((p) => p.slug === slug);
+  const at = place ? signOf(place) : null;
+  const pt = at && view.toScreen ? view.toScreen(at.x, at.y, at.z) : null;
+  return pt ?? { x: window.innerWidth / 2, y: window.innerHeight - 60 };
+}
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * The whole story of a place. It grows out of the shop's sign when opened and shrinks back into it
+ * when closed; followed to the project's page, its picture and name carry on into the page's own.
+ */
 function Panel() {
   const ui = useUi();
-  const project = ui.open ? bySlug(ui.open) : undefined;
+  // The story stays on screen while it shrinks away; `shown` is what is drawn.
+  const [shown, setShown] = useState<string | null>(ui.open);
+  const [prevOpen, setPrevOpen] = useState(ui.open);
+  if (ui.open !== prevOpen) {
+    setPrevOpen(ui.open);
+    if (ui.open) setShown(ui.open);
+  }
+  const slug = ui.open ?? shown;
+  const closing = !ui.open && !!shown;
+  const ref = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !slug) return;
+    const from = originOf(slug);
+    const r = el.getBoundingClientRect();
+    const away = `translate(${from.x - (r.left + r.width / 2)}px, ${from.y - (r.top + r.height / 2)}px) scale(0.12)`;
+    const still = reducedMotion();
+    const anim = closing
+      ? el.animate([{ transform: "none", opacity: 1 }, { transform: away, opacity: 0 }], {
+          duration: still ? 0 : 280,
+          easing: "cubic-bezier(0.5, 0, 0.75, 0)",
+          fill: "forwards",
+        })
+      : el.animate([{ transform: away, opacity: 0 }, { transform: "none", opacity: 1 }], {
+          duration: still ? 0 : 460,
+          easing: "cubic-bezier(0.2, 0.9, 0.25, 1)",
+        });
+    if (closing) anim.finished.then(() => setShown(null), () => {});
+    return () => anim.cancel();
+  }, [slug, closing]);
+
+  const project = slug ? bySlug(slug) : undefined;
   if (!project) return null;
   const m = media[project.slug];
   const accent = accentOf(project.slug);
   const live = project.links.filter((l) => l.label !== "Source");
   const source = project.links.find((l) => l.label === "Source");
+  const step = (i: number) => ({ animationDelay: `${120 + i * 45}ms` });
   return (
     <aside
+      ref={ref}
       aria-label={project.name}
-      className={`${glass} pointer-events-auto absolute inset-x-0 bottom-0 z-30 max-h-[62vh] overflow-y-auto rounded-t-2xl p-6 text-[#f3ead7] sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:max-h-none sm:w-[26rem] sm:rounded-2xl`}
+      inert={closing}
+      className={`${glass} pointer-events-auto absolute inset-x-0 bottom-0 z-30 flex max-h-[62vh] origin-center flex-col overflow-hidden rounded-t-2xl text-[#f3ead7] sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:max-h-none sm:w-[26rem] sm:rounded-2xl`}
     >
-      <div className="flex items-start justify-between gap-4">
-        <p className="font-mono text-[11px] uppercase tracking-[0.16em]" style={{ color: accent }}>
-          {project.kind} · {project.year}
+      <div className="min-h-0 flex-1 overflow-y-auto p-6 pb-4">
+        <div className="story-in flex items-start justify-between gap-4" style={step(0)}>
+          <p className="font-mono text-[11px] uppercase tracking-[0.16em]" style={{ color: accent }}>
+            {project.kind} · {project.year}
+          </p>
+          <button
+            type="button"
+            onClick={() => setUi({ open: null })}
+            className="-mt-1 -mr-2 inline-flex min-h-10 items-center rounded-full px-3 font-mono text-[12px] text-[#a9a294] hover:text-white"
+          >
+            ✕ close <span className="ml-1 hidden sm:inline">(E)</span>
+          </button>
+        </div>
+        <ViewTransition name={`title-${project.slug}`} share="morph" default="none">
+          <h2 className="story-in mt-2 text-[1.7rem] leading-tight font-semibold tracking-[-0.01em]" style={step(1)}>
+            {project.name}
+            {project.nameBn && (
+              <span lang="bn" className="ml-2 font-bangla text-[1.3rem] font-normal" style={{ color: accent }}>
+                {project.nameBn}
+              </span>
+            )}
+          </h2>
+        </ViewTransition>
+        <p className="story-in mt-2 text-[15px] leading-relaxed text-[#d9d2c3]" style={step(2)}>
+          {project.tagline}
         </p>
-        <button
-          type="button"
-          onClick={() => setUi({ open: null })}
-          className="-mt-1 -mr-2 inline-flex min-h-10 items-center rounded-full px-3 font-mono text-[12px] text-[#a9a294] hover:text-white"
-        >
-          ✕ close <span className="ml-1 hidden sm:inline">(E)</span>
-        </button>
-      </div>
-      <h2 className="mt-2 text-[1.7rem] leading-tight font-semibold tracking-[-0.01em]">
-        {project.name}
-        {project.nameBn && (
-          <span lang="bn" className="ml-2 font-bangla text-[1.3rem] font-normal" style={{ color: accent }}>
-            {project.nameBn}
-          </span>
+        {m && (
+          <figure className="story-in mt-5" style={step(3)}>
+            <ViewTransition name={`hero-${project.slug}`} share="morph" default="none">
+              {m.kind === "image" ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={m.src} width={m.width} height={m.height} alt={m.alt} className="w-full rounded-lg border border-white/10" />
+              ) : (
+                <pre className="overflow-x-auto rounded-lg border border-white/10 bg-black/40 p-3 font-mono text-[11px] leading-[1.65] text-[#e8e2d4]">
+                  {m.text}
+                </pre>
+              )}
+            </ViewTransition>
+            <figcaption className="mt-1.5 font-mono text-[11px] text-[#8f897c]">{m.caption}</figcaption>
+          </figure>
         )}
-      </h2>
-      <p className="mt-2 text-[15px] leading-relaxed text-[#d9d2c3]">{project.tagline}</p>
-      {m && (
-        <figure className="mt-5">
-          {m.kind === "image" ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={m.src} width={m.width} height={m.height} alt={m.alt} className="w-full rounded-lg border border-white/10" />
-          ) : (
-            <pre className="overflow-x-auto rounded-lg border border-white/10 bg-black/40 p-3 font-mono text-[11px] leading-[1.65] text-[#e8e2d4]">
-              {m.text}
-            </pre>
-          )}
-          <figcaption className="mt-1.5 font-mono text-[11px] text-[#8f897c]">{m.caption}</figcaption>
-        </figure>
-      )}
-      {project.metric && (
-        <p className="mt-5 text-[14px] leading-relaxed">
-          <span className="font-mono text-[1.15rem]" style={{ color: accent }}>
-            {project.metric.value}
-          </span>{" "}
-          <span className="text-[#d9d2c3]">{project.metric.label}</span>
-        </p>
-      )}
-      <ul className="mt-4 space-y-2 text-[14px] leading-relaxed text-[#cfc8b9]">
-        {project.built.slice(0, 2).map((b) => (
-          <li key={b} className="grid grid-cols-[1rem_1fr]">
-            <span aria-hidden="true" style={{ color: accent }}>
-              –
-            </span>
-            <span>{b}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-[14px]">
+        {project.metric && (
+          <p className="story-in mt-5 text-[14px] leading-relaxed" style={step(4)}>
+            <span className="font-mono text-[1.15rem]" style={{ color: accent }}>
+              {project.metric.value}
+            </span>{" "}
+            <span className="text-[#d9d2c3]">{project.metric.label}</span>
+          </p>
+        )}
+        <ul className="story-in mt-4 space-y-2 text-[14px] leading-relaxed text-[#cfc8b9]" style={step(5)}>
+          {project.built.slice(0, 2).map((b) => (
+            <li key={b} className="grid grid-cols-[1rem_1fr]">
+              <span aria-hidden="true" style={{ color: accent }}>
+                –
+              </span>
+              <span>{b}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {/* The way on, always in view at the bottom however long the story. */}
+      <div className="story-in flex flex-wrap gap-x-5 gap-y-1 border-t border-white/10 px-6 py-3 text-[14px]" style={step(6)}>
         <Link href={`/projects/${project.slug}/`} className="inline-flex min-h-10 items-center font-semibold" style={{ color: accent }}>
           The full story →
         </Link>

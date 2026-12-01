@@ -108,6 +108,15 @@ export const PLACES: Place[] = [
   },
 ];
 
+/** The middle of a place's sign (or, for the tree and the pond, a point above them): where its
+ * story grows out of when opened. */
+export function signOf(p: Place) {
+  if (p.kind === "tree") return { x: p.x, y: 7, z: p.z };
+  if (p.kind === "pond") return { x: p.x, y: 2, z: p.z };
+  const lz = p.d / 2 + 0.1;
+  return { x: p.x + lz * Math.sin(p.facing), y: Math.min(p.h - 0.8, 4.4), z: p.z + lz * Math.cos(p.facing) };
+}
+
 /** Points along the middle of the ring road, clockwise from the north-west corner. */
 export function ringPath(step = 4): { x: number; z: number }[] {
   const { halfX, halfZ, radius } = RING;

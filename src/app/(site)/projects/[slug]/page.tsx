@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ViewTransition } from "react";
 
 import Cover, { hasCover } from "@/components/Cover";
 import { bySlug, media, projects } from "@/content/projects";
@@ -33,34 +34,42 @@ export default async function ProjectPage({ params }: PageProps<"/projects/[slug
       <p className="mt-10 text-xs uppercase tracking-widest text-muted">
         {project.kind} · {project.year}
       </p>
-      <h1 className="mt-3 font-display text-5xl font-semibold tracking-tight">
-        {project.name}
-        {project.nameBn && (
-          <span lang="bn" className="ml-3 font-bangla text-4xl font-normal text-accent">
-            {project.nameBn}
-          </span>
-        )}
-      </h1>
+      {/* The name, and below the lead picture, carry over from the card or the street's story. */}
+      <ViewTransition name={`title-${project.slug}`} share="morph" default="none">
+        <h1 className="mt-3 font-display text-5xl font-semibold tracking-tight">
+          {project.name}
+          {project.nameBn && (
+            <span lang="bn" className="ml-3 font-bangla text-4xl font-normal text-accent">
+              {project.nameBn}
+            </span>
+          )}
+        </h1>
+      </ViewTransition>
       <p className="mt-4 text-xl text-muted">{project.tagline}</p>
 
       {hasCover(project.slug) && (
-        <div className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface">
-          <Cover slug={project.slug} className="block aspect-[16/9] w-full" />
-        </div>
+        <ViewTransition name={`hero-${project.slug}`} share="morph" default="none">
+          <div className="mt-8 overflow-hidden rounded-2xl border border-border bg-surface">
+            <Cover slug={project.slug} className="block aspect-[16/9] w-full" />
+          </div>
+        </ViewTransition>
       )}
 
       {shot && (
         <figure className="mt-8">
           {shot.kind === "image" ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={shot.src}
-              width={shot.width}
-              height={shot.height}
-              alt={shot.alt}
-              loading="lazy"
-              className="w-full rounded-2xl border border-border"
-            />
+            // Without a cover, the screenshot is the lead picture (and is loaded straight away).
+            <ViewTransition name={hasCover(project.slug) ? undefined : `hero-${project.slug}`} share="morph" default="none">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={shot.src}
+                width={shot.width}
+                height={shot.height}
+                alt={shot.alt}
+                loading={hasCover(project.slug) ? "lazy" : "eager"}
+                className="w-full rounded-2xl border border-border"
+              />
+            </ViewTransition>
           ) : (
             <pre className="overflow-x-auto rounded-2xl border border-border bg-surface p-5 font-mono text-[13px] leading-relaxed">
               {shot.text}
