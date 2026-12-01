@@ -60,6 +60,10 @@ export function bell() {
 }
 
 /** Another rickshaw's bell, further off and softer. */
+export function ringFar(volume: number) {
+  farBell(volume);
+}
+
 function farBell(volume: number) {
   const v = Math.max(0, Math.min(1, volume));
   for (const at of [0, 0.15]) {

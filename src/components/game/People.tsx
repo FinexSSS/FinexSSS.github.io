@@ -527,6 +527,16 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     at("school", { x: 3.7, z: 4.28, turn: Math.PI - 0.05 }, pickOf("f06"), "sit");
     at("garage", { x: -3.5, z: 3.1, turn: -Math.PI / 2 }, pickOf("m04"), "worktable");
     at("office", { x: 4.3, z: 1.05, turn: -0.3 }, pickOf("m17"), "sit", 0, "worker");
+    // Two pairs chatting on the park side of the road, and someone eating pitha at the stall.
+    const chat = (x: number, z: number, a: number, w1: Who, w2: Who) => {
+      const dx = Math.sin(a) * 0.45;
+      const dz = Math.cos(a) * 0.45;
+      atWorld(x - dx, z - dz, a, w1, w1[0] === "m" ? "talk" : "idle", 0, "walker");
+      atWorld(x + dx, z + dz, a + Math.PI, w2, w2[0] === "m" ? "talk" : "idle", 0, "walker");
+    };
+    chat(4.2, 30.3, 1.2, pickOf("m08", "m17"), pickOf("m15"));
+    chat(-4.5, -30.5, -1.9, pickOf("f11"), pickOf("f16", "f06"));
+    near(VENDORS.pitha, 0.4, 1.05, Math.PI, pickOf("m04"), "drink", "sitter");
     // Someone eating fuchka at the cart, and a puller resting in his parked rickshaw.
     near(VENDORS.fuchka, 0.55, 1.05, Math.PI, pickOf("m15"), "drink");
     const r = VENDORS.rickshaws[0];

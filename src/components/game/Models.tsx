@@ -37,7 +37,8 @@ export type ModelName =
   | "enamelpot"
   | "tyre"
   | "stool"
-  | "rickshaw-park";
+  | "rickshaw-park"
+  | "rickshaw-lo";
 
 /** Lighter versions for low-end devices (scripts/optimize-models.mjs makes them). */
 const LIGHT: Partial<Record<ModelName, string>> = {
@@ -434,7 +435,7 @@ export function RealRickshaw({ spin }: { spin: React.RefObject<number> }) {
 // ---------------------------------------------------------------------------------------------
 // Traffic
 
-type Kind = "cng" | "corolla" | "hiace" | "lorry" | "truck";
+type Kind = "cng" | "corolla" | "hiace" | "lorry" | "truck" | "rickshaw";
 
 /** Where each vehicle's lights are, in its own space (front is +z), and its footprint. */
 const KINDS: Record<Kind, { head: [number, number, number][]; tail: [number, number, number][]; w: number; l: number }> = {
@@ -443,6 +444,7 @@ const KINDS: Record<Kind, { head: [number, number, number][]; tail: [number, num
   hiace: { head: [[-0.72, 0.82, 2.32], [0.72, 0.82, 2.32]], tail: [[-0.84, 0.95, -2.33], [0.84, 0.95, -2.33]], w: 2.0, l: 4.9 },
   lorry: { head: [[-0.88, 0.88, 4.06], [0.88, 0.88, 4.06]], tail: [[-1.1, 0.7, -4.08], [1.1, 0.7, -4.08]], w: 2.7, l: 8.4 },
   truck: { head: [[-0.92, 0.95, 3.7], [0.92, 0.95, 3.7]], tail: [[-1.05, 0.78, -3.72], [1.05, 0.78, -3.72]], w: 2.6, l: 7.7 },
+  rickshaw: { head: [[0, 0.9, 0.86]], tail: [], w: 1.3, l: 2.7 },
 };
 
 function Lights({ kind }: { kind: Kind }) {
@@ -465,8 +467,56 @@ function Lights({ kind }: { kind: Kind }) {
   );
 }
 
+/**
+ * A rickshaw in the traffic: its own copy of the (lighter) rickshaw and of the puller, pedalling
+ * as fast as it rolls, the wheels turning, as the player's does.
+ */
+function TrafficRickshaw() {
+  const body = useCopy("rickshaw-lo");
+  const person = useCopy("human");
+  const hipsHeight = useMemo(() => hipsHeightOf(person), [person]);
+  const root = useRef<THREE.Group>(null);
+  const rig = useRef<Rig | null>(null);
+  const roll = useRef({ spin: 0, last: new THREE.Vector3(), ready: false });
+  useLayoutEffect(() => {
+    rig.current = buildRig(body, person);
+  }, [body, person]);
+  const at = useMemo(() => new THREE.Vector3(), []);
+  useFrame(() => {
+    const g = root.current;
+    const r = rig.current;
+    if (!g || !r) return;
+    // However far it moved since last frame turns the wheels and the pedals.
+    g.getWorldPosition(at);
+    const s = roll.current;
+    if (s.ready) s.spin += at.distanceTo(s.last) / WHEEL_RADIUS;
+    s.last.copy(at);
+    s.ready = true;
+    poseRig(r, g, s.spin);
+  });
+  return (
+    <group ref={root}>
+      <primitive object={body} />
+      <primitive object={person} position={[SADDLE.x, SADDLE.y - hipsHeight, SADDLE.z]} />
+    </group>
+  );
+}
+
 /** A vehicle body: the real model with its lights and shadow. */
 export function VehicleBody({ kind }: { kind: Kind }) {
+  if (kind === "rickshaw") {
+    return (
+      <group>
+        <TrafficRickshaw />
+        <Lights kind={kind} />
+        <ContactShadow w={1.3} l={2.7} />
+      </group>
+    );
+  }
+  return <CarBody kind={kind} />;
+}
+
+function CarBody({ kind }: { kind: Exclude<Kind, "rickshaw"> }) {
   const copy = useCopy(kind);
   const k = KINDS[kind];
   return (
@@ -478,7 +528,10 @@ export function VehicleBody({ kind }: { kind: Kind }) {
   );
 }
 
-export const FLEET: { kind: Kind; lane: 0 | 1; start: number }[] = [
+export const FLEET: { kind: Kind; lane: 0 | 1; start: number; pace?: number }[] = [
+  { kind: "rickshaw", lane: 0, start: 0.12, pace: 0.42 },
+  { kind: "rickshaw", lane: 1, start: 0.45, pace: 0.4 },
+  { kind: "rickshaw", lane: 0, start: 0.72, pace: 0.45 },
   { kind: "cng", lane: 0, start: 0.02 },
   { kind: "corolla", lane: 0, start: 0.2 },
   { kind: "lorry", lane: 0, start: 0.44 },

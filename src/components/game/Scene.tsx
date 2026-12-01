@@ -6,7 +6,7 @@ import { ToneMappingMode } from "postprocessing";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
-import { horn, setChain, setEngines, setMurmur, thud } from "./audio";
+import { horn, ringFar, setChain, setEngines, setMurmur, thud } from "./audio";
 import { FirstModelsLoaded, FLEET, KIND_SIZE, moonlitReflections, NightReflections, PolesAndWires, VehicleBody } from "./Models";
 import { TripDirector, type TripEvents } from "./Passenger";
 import { Crowd, PassengerPerson, PEOPLE_BODIES } from "./People";
@@ -323,6 +323,7 @@ const HORN: Record<(typeof FLEET)[number]["kind"], "cng" | "car" | "truck"> = {
   hiace: "car",
   lorry: "truck",
   truck: "truck",
+  rickshaw: "cng",
 };
 
 /** A green CNG drawn from boxes, shown until the real models arrive. */
@@ -393,14 +394,15 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
       s[i].pace += (want - s[i].pace) * Math.min(1, dt * (want < s[i].pace ? 5 : 1.1));
       if (started && riderGap < 7 && t - s[i].honked > 4.5) {
         s[i].honked = t;
-        horn(HORN[v.kind], 1 - Math.hypot(dx, dz) / 30);
+        if (v.kind === "rickshaw") ringFar(1 - Math.hypot(dx, dz) / 30);
+        else horn(HORN[v.kind], 1 - Math.hypot(dx, dz) / 30);
       }
       if (v.kind === "cng") {
         const near = Math.max(0, 1 - Math.hypot(dx, dz) / 28);
         e.level = Math.max(e.level, near * near);
         e.revs = Math.max(e.revs, s[i].pace * near);
       }
-      s[i].u = (((s[i].u + dir * lane.speed * s[i].pace * dt) % 1) + 1) % 1;
+      s[i].u = (((s[i].u + dir * lane.speed * (v.pace ?? 1) * s[i].pace * dt) % 1) + 1) % 1;
       g.position.set(px, 0, pz);
       g.rotation.y = heading;
       const n = Math.max(1, Math.round(size.l / size.w));
@@ -784,9 +786,11 @@ function PerfWatch() {
 
 /** Which vehicles drive, by device: all nine on strong ones, fewer and no big lorry on weak ones. */
 function fleetFor(tier: Tier) {
+  const rickshaws = FLEET.filter((v) => v.kind === "rickshaw");
+  const motors = FLEET.filter((v) => v.kind !== "rickshaw");
   if (tier === "high") return FLEET;
-  if (tier === "mid") return FLEET.filter((_, i) => i % 3 !== 2);
-  return FLEET.filter((v, i) => i % 2 === 0 && v.kind !== "lorry");
+  if (tier === "mid") return [rickshaws[0], ...motors.filter((_, i) => i % 3 !== 2)];
+  return motors.filter((v, i) => i % 2 === 0 && v.kind !== "lorry");
 }
 
 /** The city beyond: tall blocks with lit windows, instanced and fogged. */
