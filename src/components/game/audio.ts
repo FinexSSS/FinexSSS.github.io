@@ -101,7 +101,7 @@ export function horn(kind: "cng" | "car" | "truck", volume = 1) {
   const v = Math.max(0, Math.min(1, volume)) * 0.09;
   if (v < 0.004) return;
   if (kind === "cng") {
-    for (const at of [0, 0.19]) tone(640, at, 0.13, v, "square", 1800);
+    for (const at of [0, 0.22]) bulbHorn(at, v * 1.4);
   } else if (kind === "car") {
     tone(415, 0, 0.42, v, "sawtooth", 1500);
     tone(523, 0, 0.42, v * 0.8, "sawtooth", 1500);
@@ -112,6 +112,33 @@ export function horn(kind: "cng" | "car" | "truck", volume = 1) {
 }
 
 /** A looping buffer of noise, for rain and the city's hum. */
+/**
+ * A CNG's squeeze-bulb horn: a reedy sawtooth that starts sharp and sags as the bulb empties,
+ * through a narrow nasal band, with a breath of air.
+ */
+function bulbHorn(start: number, gain: number) {
+  const a = out();
+  if (!a || muted || a.ctx.state !== "running") return;
+  const t = a.ctx.currentTime + start;
+  const o = a.ctx.createOscillator();
+  o.type = "sawtooth";
+  o.frequency.setValueAtTime(520, t);
+  o.frequency.linearRampToValueAtTime(470, t + 0.05);
+  o.frequency.exponentialRampToValueAtTime(380, t + 0.17);
+  const band = a.ctx.createBiquadFilter();
+  band.type = "bandpass";
+  band.frequency.value = 1250;
+  band.Q.value = 2.2;
+  const g = a.ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain, t + 0.015);
+  g.gain.setValueAtTime(gain, t + 0.12);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
+  o.connect(band).connect(g).connect(a.master);
+  o.start(t);
+  o.stop(t + 0.22);
+}
+
 function noiseBuffer(c: AudioContext) {
   const b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
   const d = b.getChannelData(0);
@@ -119,22 +146,116 @@ function noiseBuffer(c: AudioContext) {
   return b;
 }
 
-const loops: Partial<Record<"rain" | "city", GainNode>> = {};
+type LoopName = "rain" | "city" | "engine" | "chain" | "murmur";
+const loops: Partial<Record<LoopName, GainNode>> = {};
+const sources: Partial<Record<LoopName, AudioBufferSourceNode>> = {};
 
-function loop(name: "rain" | "city", on: boolean, level: number, shape: (c: AudioContext, src: AudioNode) => AudioNode) {
+function loop(
+  name: LoopName,
+  on: boolean,
+  level: number,
+  shape: (c: AudioContext, src: AudioNode) => AudioNode,
+  buffer: (c: AudioContext) => AudioBuffer = noiseBuffer,
+  ease = 0.6,
+) {
   const a = out();
   if (!a) return;
   if (!loops[name]) {
     const src = a.ctx.createBufferSource();
-    src.buffer = noiseBuffer(a.ctx);
+    src.buffer = buffer(a.ctx);
     src.loop = true;
+    sources[name] = src;
     const g = a.ctx.createGain();
     g.gain.value = 0;
     shape(a.ctx, src).connect(g).connect(a.master);
     src.start();
     loops[name] = g;
   }
-  loops[name]!.gain.setTargetAtTime(on ? level : 0, a.ctx.currentTime, 0.6);
+  loops[name]!.gain.setTargetAtTime(on ? level : 0, a.ctx.currentTime, ease);
+}
+
+/**
+ * A second of a two-stroke engine at idle, as a CNG's: a quick, uneven train of rattly
+ * explosions, each a thump with a burst of noise on top.
+ */
+function engineBuffer(c: AudioContext) {
+  const len = c.sampleRate;
+  const b = c.createBuffer(1, len, c.sampleRate);
+  const d = b.getChannelData(0);
+  let t = 0;
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  while (t < len) {
+    const period = c.sampleRate / (31 + rand() * 6);
+    for (let i = 0; i < period * 0.8 && t + i < len; i++) {
+      const k = i / c.sampleRate;
+      const env = Math.exp(-k * 60);
+      d[t + i] += (Math.sin(2 * Math.PI * 85 * k) * 0.8 + (rand() * 2 - 1) * 0.55) * env;
+    }
+    t += Math.round(period);
+  }
+  return b;
+}
+
+/** A rickshaw's chain and wheels going round: soft, slightly uneven ticks. */
+function chainBuffer(c: AudioContext) {
+  const len = c.sampleRate;
+  const b = c.createBuffer(1, len, c.sampleRate);
+  const d = b.getChannelData(0);
+  let seed = 3;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let n = 0; n < 8; n++) {
+    const at = Math.round(((n + rand() * 0.3) / 8) * len);
+    for (let i = 0; i < 600 && at + i < len; i++) d[at + i] += (rand() * 2 - 1) * Math.exp(-i / 90) * (n % 2 ? 0.6 : 1);
+  }
+  return b;
+}
+
+/**
+ * How loud the nearest CNG engines are (0 to 1) and how hard they are working: set by the
+ * traffic every few frames.
+ */
+export function setEngines(level: number, revs: number) {
+  loop("engine", level > 0.01, Math.min(1, level) * 0.11, (c, src) => {
+    const f = c.createBiquadFilter();
+    f.type = "lowpass";
+    f.frequency.value = 1400;
+    return src.connect(f);
+  }, engineBuffer, 0.25);
+  const s = sources.engine;
+  if (s && ctx) s.playbackRate.setTargetAtTime(0.85 + Math.min(1, revs) * 0.6, ctx.currentTime, 0.3);
+}
+
+/** The rickshaw's own chain ticking, faster and louder with speed (metres a second). */
+export function setChain(speed: number) {
+  const k = Math.min(1, Math.abs(speed) / 9);
+  loop("chain", k > 0.03, 0.05 * Math.sqrt(k), (c, src) => {
+    const f = c.createBiquadFilter();
+    f.type = "highpass";
+    f.frequency.value = 900;
+    return src.connect(f);
+  }, chainBuffer, 0.15);
+  const s = sources.chain;
+  if (s && ctx) s.playbackRate.setTargetAtTime(0.4 + k * 1.6, ctx.currentTime, 0.2);
+}
+
+/** Voices near busy shops: a murmur that rises as the rickshaw comes close (0 to 1). */
+export function setMurmur(level: number) {
+  loop("murmur", level > 0.02, Math.min(1, level) * 0.045, (c, src) => {
+    const f = c.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.value = 620;
+    f.Q.value = 0.9;
+    // Speech comes and goes: a slow wobble on the level.
+    const wobble = c.createGain();
+    const lfo = c.createOscillator();
+    const depth = c.createGain();
+    lfo.frequency.value = 2.7;
+    depth.gain.value = 0.45;
+    lfo.connect(depth).connect(wobble.gain);
+    lfo.start();
+    return src.connect(f).connect(wobble);
+  }, noiseBuffer, 0.5);
 }
 
 /** Rain on the street: hiss with a little low patter. */

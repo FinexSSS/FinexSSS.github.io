@@ -6,7 +6,7 @@ import { ToneMappingMode } from "postprocessing";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
-import { horn, thud } from "./audio";
+import { horn, setChain, setEngines, setMurmur, thud } from "./audio";
 import { FirstModelsLoaded, FLEET, KIND_SIZE, moonlitReflections, NightReflections, PolesAndWires, VehicleBody } from "./Models";
 import { TripDirector, type TripEvents } from "./Passenger";
 import { Crowd, PassengerPerson, PEOPLE_BODIES } from "./People";
@@ -347,11 +347,16 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
   const total = path.length * 2;
   const cars = useRef<(THREE.Group | null)[]>([]);
   const sim = useRef(fleet.map((v) => ({ u: v.start, pace: 1, honked: -99 })));
+  // The nearest CNGs' engines, gathered every frame and passed to the sound a few times a second.
+  const engines = useRef({ level: 0, revs: 0, frame: 0 });
   useFrame(({ clock }, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
     const t = clock.elapsedTime;
     const s = sim.current;
     const started = getUi().started;
+    const e = engines.current;
+    e.level = 0;
+    e.revs = 0;
     TRAFFIC_BODIES.length = 0;
     fleet.forEach((v, i) => {
       const g = cars.current[i];
@@ -389,6 +394,11 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
         s[i].honked = t;
         horn(HORN[v.kind], 1 - Math.hypot(dx, dz) / 30);
       }
+      if (v.kind === "cng") {
+        const near = Math.max(0, 1 - Math.hypot(dx, dz) / 28);
+        e.level = Math.max(e.level, near * near);
+        e.revs = Math.max(e.revs, s[i].pace * near);
+      }
       s[i].u = (((s[i].u + dir * lane.speed * s[i].pace * dt) % 1) + 1) % 1;
       g.position.set(px, 0, pz);
       g.rotation.y = heading;
@@ -398,6 +408,8 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
         TRAFFIC_BODIES.push({ x: px + Math.sin(heading) * at, z: pz + Math.cos(heading) * at, r: size.w / 2 });
       }
     });
+    e.frame = (e.frame + 1) % 6;
+    if (e.frame === 0) setEngines(started ? e.level : 0, e.revs);
   });
   return (
     <group>
@@ -438,7 +450,7 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
   // Auto-riding: how long it has been stuck, and how long it is backing out.
   const unstick = useRef({ slow: 0, reverse: 0, side: 1, stopping: false });
   // The handlebar's eased position, where the camera is pointing, and when the last knock sounded.
-  const drive = useRef({ steer: 0, yaw: Number.NaN, thudAt: 0 });
+  const drive = useRef({ steer: 0, yaw: Number.NaN, thudAt: 0, sound: 0 });
   const look = useMemo(() => new THREE.Vector3(), []);
   const crane = useMemo(() => ({ pos: new THREE.Vector3(), look: new THREE.Vector3(), follow: new THREE.Vector3() }), []);
   // Stopped at a place, the camera eases round to face it: how far (0 to 1), and for how long the
@@ -575,6 +587,17 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
       }
     }
     rider.bump = Math.max(0, rider.bump - dt * 2.5);
+    // The rickshaw's chain, and voices when passing the busier shops.
+    d.sound = (d.sound + 1) % 8;
+    if (d.sound === 0 && ui.started) {
+      setChain(rider.speed);
+      let busy = 0;
+      for (const p of PLACES) {
+        if (p.kind === "pond" || p.kind === "tree") continue;
+        busy = Math.max(busy, 1 - Math.hypot(rider.x - p.anchor.x, rider.z - p.anchor.z) / 18);
+      }
+      setMurmur(busy);
+    }
     nx = THREE.MathUtils.clamp(nx, -BOUNDS.x, BOUNDS.x);
     nz = THREE.MathUtils.clamp(nz, -BOUNDS.z, BOUNDS.z);
     rider.distance += Math.hypot(nx - rider.x, nz - rider.z);
