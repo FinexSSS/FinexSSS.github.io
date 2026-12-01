@@ -13,7 +13,7 @@ import { useRef } from "react";
 
 import { bySlug } from "@/content/projects";
 
-import { giveBack, nearestAskable, type Role } from "./People";
+import { giveBack, nearestAskable, passengers, type Role } from "./People";
 import { roadside } from "./solids";
 import { deliver, type Dialog, getUi, type Line, rider, setUi, type Trip } from "./state";
 import { PLACES, RING } from "./world";
@@ -29,7 +29,7 @@ const them = (bn: string, en: string): Line => ({ who: "them", bn, en });
 const you = (bn: string, en: string): Line => ({ who: "you", bn, en });
 const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)];
 const taka = (n: number) => n.toLocaleString("bn-BD");
-const roundFare = (n: number) => Math.max(30, Math.round(n / 10) * 10);
+const roundFare = (n: number) => Math.max(40, Math.round(n / 10) * 10);
 
 /** A place as a passenger would say it: its Bangla name if it has one. */
 function nameOf(slug: string) {
@@ -149,7 +149,7 @@ export function choose(id: string) {
 /** Ask whoever is closest whether they want a rickshaw (the T key, or the button). */
 export function askNearby() {
   const ui = getUi();
-  if (ui.trip || ui.dialog) return;
+  if ((ui.trip && ui.trip.phase !== "waiting") || ui.dialog || ui.open || Math.abs(rider.speed) >= 1.2 || !passengers.ready) return;
   const found = nearestAskable(rider.x, rider.z);
   if (!found) return;
   const { index, entry } = found;
@@ -173,7 +173,7 @@ export function askNearby() {
 /** Decides when a passenger appears, when the talk starts, and when they have arrived. */
 export function TripDirector({ events }: { events: TripEvents }) {
   const nextAt = useRef(9);
-  const last = useRef<{ phase: Trip["phase"] | null; ask: string | null }>({ phase: null, ask: null });
+  const last = useRef<{ phase: Trip["phase"] | null; ask: string | null; stuckPhase: Trip["phase"] | null; since: number }>({ phase: null, ask: null, stuckPhase: null, since: 0 });
   useFrame(({ clock }) => {
     const ui = getUi();
     if (!ui.started) return;
@@ -191,7 +191,7 @@ export function TripDirector({ events }: { events: TripEvents }) {
 
     // Someone to ask, when the rickshaw is free and standing.
     let ask: string | null = null;
-    if (!trip && !ui.dialog && stopped) {
+    if ((!trip || trip.phase === "waiting") && !ui.dialog && !ui.open && stopped && passengers.ready) {
       const found = nearestAskable(rider.x, rider.z);
       if (found) ask = found.entry.role === "puller" ? "the rickshaw-wallah" : found.entry.role === "worker" ? "the shopkeeper" : "them";
     }
@@ -200,8 +200,20 @@ export function TripDirector({ events }: { events: TripEvents }) {
       setUi({ ask });
     }
 
+    // A phase that only the passenger's body can end (climbing on, walking off), if that never
+    // happens (the models failed to load): carry on without them.
+    if (trip && trip.phase !== last.current.stuckPhase) {
+      last.current.stuckPhase = trip.phase;
+      last.current.since = t;
+    }
+    if (trip?.phase === "boarding" && t - last.current.since > 7) setUi({ trip: { ...trip, phase: "riding" } });
+    if (trip?.phase === "leaving" && t - last.current.since > 10) {
+      if (trip.borrowed !== undefined) giveBack(trip.borrowed);
+      setUi({ trip: null });
+    }
+
     if (!trip) {
-      if (t < nextAt.current || ui.dialog) return;
+      if (t < nextAt.current || ui.dialog || !passengers.ready) return;
       const to = destination(rider.x, rider.z);
       const target = PLACES.find((p) => p.slug === to);
       const far = (s: { x: number; z: number }, x: number, z: number) => Math.hypot(s.x - x, s.z - z);

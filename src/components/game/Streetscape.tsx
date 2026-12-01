@@ -8,7 +8,7 @@
  * of thing is one draw call: merged quads on one texture, or instanced boxes.
  */
 
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { LAMP_SPOTS, poleSpots } from "./solids";
@@ -301,6 +301,16 @@ export default function Streetscape() {
       ac: new THREE.MeshStandardMaterial({ color: "#d4d6d8", roughness: 0.6 }),
     };
   }, []);
+  useEffect(
+    () => () => {
+      for (const m of [built.posterMat, built.boardMat, built.concrete, built.grille, built.cloth, built.ac]) {
+        m.map?.dispose();
+        m.dispose();
+      }
+      for (const g of [built.posters, built.boards, built.box, built.plane]) g.dispose();
+    },
+    [built],
+  );
   return (
     <group matrixAutoUpdate={false}>
       <mesh geometry={built.posters} material={built.posterMat} matrixAutoUpdate={false} />

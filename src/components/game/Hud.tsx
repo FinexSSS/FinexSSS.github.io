@@ -408,11 +408,12 @@ function Talk({ small, touch }: { small: boolean; touch: boolean }) {
     const follow = () => {
       const el = box.current;
       const pt = view.toScreen?.(d.at.x, d.at.y, d.at.z);
-      if (el && pt) {
+      if (el) {
+        // Over the speaker's head, or at the bottom of the screen if they are behind the camera.
         const w = el.offsetWidth;
         const h = el.offsetHeight;
-        const x = Math.min(Math.max(pt.x - w / 2, 12), window.innerWidth - w - 12);
-        const y = Math.min(Math.max(pt.y - h - 18, 12), window.innerHeight - h - 12);
+        const x = pt ? Math.min(Math.max(pt.x - w / 2, 12), window.innerWidth - w - 12) : (window.innerWidth - w) / 2;
+        const y = pt ? Math.min(Math.max(pt.y - h - 18, 12), window.innerHeight - h - 12) : window.innerHeight - h - 40;
         el.style.transform = `translate(${x}px, ${y}px)`;
         el.style.opacity = "1";
       }
@@ -471,7 +472,7 @@ function Talk({ small, touch }: { small: boolean; touch: boolean }) {
 /** Someone close enough to ask for a ride: a button (and the T key). */
 function AskButton({ touch }: { touch: boolean }) {
   const ui = useUi();
-  if (!ui.ask || ui.dialog || ui.open || ui.trip) return null;
+  if (!ui.ask || ui.dialog || ui.open || (ui.trip && ui.trip.phase !== "waiting")) return null;
   return (
     <div className={`pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4 ${ui.near ? "bottom-[19rem] sm:bottom-[11.5rem]" : "bottom-[10.5rem] sm:bottom-8"}`}>
       <button type="button" onClick={askNearby} className={`${glass} peek-in pointer-events-auto inline-flex items-center gap-2 rounded-full px-4 py-2 text-[#f3ead7]`}>

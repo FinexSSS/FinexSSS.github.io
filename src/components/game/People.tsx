@@ -81,6 +81,9 @@ type StreetPerson = {
 /** Everyone on the street (Crowd fills it). */
 export const STREET: StreetPerson[] = [];
 
+/** Whether the passenger bodies are ready, so trips can start. */
+export const passengers = { ready: false };
+
 /** The closest person to (x, z), within a few metres, not asked in the last 45 s. */
 export function nearestAskable(x: number, z: number) {
   const now = performance.now() / 1000;
@@ -701,7 +704,9 @@ export function PassengerPerson() {
       g.add(person.root);
     }
     state.current.people = people;
+    passengers.ready = true;
     return () => {
+      passengers.ready = false;
       for (const person of people) g.remove(person.root);
     };
   }, [assets]);
@@ -716,6 +721,7 @@ export function PassengerPerson() {
     // from the street.
     const same = trip && s.trip && trip.at === s.trip.at && trip.borrowed === s.trip.borrowed;
     if (!same) {
+      const before = s.person;
       if (s.person && s.own) {
         s.person.root.visible = false;
         s.person.root.matrixWorldAutoUpdate = false;
@@ -725,7 +731,7 @@ export function PassengerPerson() {
         s.person = STREET[trip.borrowed]?.person ?? null;
         s.own = false;
       } else if (trip) {
-        const others = s.people.filter((q) => q !== s.person);
+        const others = s.people.filter((q) => q !== before);
         s.person = others[Math.floor(Math.random() * others.length)] ?? s.people[0] ?? null;
         s.own = true;
         if (s.person) {
@@ -766,6 +772,7 @@ export function PassengerPerson() {
     if (!trip || !p) return;
     p.root.visible = true;
     p.root.matrixWorldAutoUpdate = true;
+    p.dirty = true;
     const male = p.who[0] === "m";
 
     if (trip.phase === "waiting") {
@@ -779,7 +786,11 @@ export function PassengerPerson() {
       }
     } else if (trip.phase === "boarding") {
       onRickshaw(s.side * 0.95, 0, SEAT.z, tmpA);
-      if (s.climb < 0) {
+      if (s.climb < 0 && p.root.position.y > 0.01) {
+        // Off a bench, a wall or a stage first.
+        p.root.position.y = Math.max(0, p.root.position.y - dt * 1.1);
+        p.play("idle", 0.3);
+      } else if (s.climb < 0) {
         if (walkTo(p, tmpA.x, tmpA.z, dt)) {
           s.climb = 0;
           s.from.copy(p.root.position);

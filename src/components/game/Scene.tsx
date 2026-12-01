@@ -368,8 +368,10 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
       const size = KIND_SIZE[v.kind];
       // Room to the next vehicle ahead in this lane.
       let gap = Infinity;
+      // Rickshaws keep to the kerb and motor traffic passes them, so each only follows its own kind.
+      const slow = v.kind === "rickshaw";
       fleet.forEach((w, j) => {
-        if (j === i || w.lane !== v.lane) return;
+        if (j === i || w.lane !== v.lane || (w.kind === "rickshaw") !== slow) return;
         const du = (((dir * (s[j].u - s[i].u)) % 1) + 1) % 1;
         gap = Math.min(gap, du * total - (size.l + KIND_SIZE[w.kind].l) / 2);
       });
@@ -381,8 +383,9 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
       const z = a.z + (b.z - a.z) * k;
       const heading = Math.atan2(b.x - a.x, b.z - a.z) + (dir < 0 ? Math.PI : 0);
       // Keep to a lane: step sideways from the middle of the road.
-      const px = x + Math.cos(heading) * lane.offset * dir;
-      const pz = z - Math.sin(heading) * lane.offset * dir;
+      const offset = slow ? lane.offset * 1.6 : lane.offset;
+      const px = x + Math.cos(heading) * offset * dir;
+      const pz = z - Math.sin(heading) * offset * dir;
       // Is the rickshaw in the way?
       const dx = rider.x - px;
       const dz = rider.z - pz;
@@ -786,10 +789,10 @@ function PerfWatch() {
 
 /** Which vehicles drive, by device: all nine on strong ones, fewer and no big lorry on weak ones. */
 function fleetFor(tier: Tier) {
-  const rickshaws = FLEET.filter((v) => v.kind === "rickshaw");
+  // Rickshaws in the traffic only on strong devices: each pedalling puller is costly to pose.
   const motors = FLEET.filter((v) => v.kind !== "rickshaw");
   if (tier === "high") return FLEET;
-  if (tier === "mid") return [rickshaws[0], ...motors.filter((_, i) => i % 3 !== 2)];
+  if (tier === "mid") return motors.filter((_, i) => i % 3 !== 2);
   return motors.filter((v, i) => i % 2 === 0 && v.kind !== "lorry");
 }
 
