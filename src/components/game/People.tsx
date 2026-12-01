@@ -244,6 +244,9 @@ export function Crowd() {
   return <group ref={group} />;
 }
 
+/** The part of each wave clip where the arm is raised and waving (fractions of the clip). */
+const WAVING = { f: [0.2, 0.42], m: [0.25, 0.68] } as const;
+
 // The passenger sits here in the rickshaw's own space (front is +z); the sitting clip's hips are
 // at chair height, so the body is raised to the rickshaw's seat.
 const SEAT = { x: 0, y: 0.52, z: -0.62 };
@@ -312,6 +315,15 @@ export function PassengerPerson() {
       }
     }
     p.mixer.update(dt);
+    // Keep waving: loop only the stretch of the clip where the arm is up.
+    if (p.current === "wave") {
+      const a = p.actions.get("wave");
+      if (a) {
+        const d = a.getClip().duration;
+        const [from, to] = WAVING[p.who[0] as "m" | "f"];
+        if (a.time > to * d || a.time < from * d) a.time = from * d;
+      }
+    }
   });
 
   return (
