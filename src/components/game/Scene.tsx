@@ -5,6 +5,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ToneMappingMode } from "postprocessing";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import { horn, ringFar, setChain, setEngines, setMurmur, thud } from "./audio";
 import { Crew, type CrewKind } from "./Crew";
@@ -14,6 +15,7 @@ import { Crowd, PassengerPerson, PEOPLE_BODIES } from "./People";
 import { LightPool } from "./Bits";
 import { PlaceView } from "./Places";
 import { getTier, initialTier, settingsFor, stepDown, type Tier, useTier } from "./quality";
+import Festoons from "./Festoons";
 import Rain from "./Rain";
 import Rickshaw from "./Rickshaw";
 import Streetscape from "./Streetscape";
@@ -21,7 +23,7 @@ import Vendors from "./Vendors";
 import { LAMP_SPOTS, pushOut, SOLIDS, TREE_SPOTS } from "./solids";
 import { type Surface, useSurface } from "./Surfaces";
 import { catchFirefly, getUi, input, markFound, NOT_STARTED, photo, rider, setUi, unlock, view } from "./state";
-import { facadeGlowTexture, facadeTexture, glowTexture, seeded } from "./textures";
+import { billboardTextures, cityBlockTextures, glowTexture, seeded } from "./textures";
 import { BOUNDS, FIREFLIES, PLACES, POND, RING, ringPath } from "./world";
 
 /** Sound hooks the overlay provides. */
@@ -156,8 +158,9 @@ function Lamps({ beams }: { beams: boolean }) {
   const lenses = useRef<THREE.InstancedMesh>(null);
   const pools = useRef<THREE.InstancedMesh>(null);
   const cones = useRef<THREE.InstancedMesh>(null);
-  const glow = useMemo(() => glowTexture("#ffcf8a"), []);
-  const pool = useMemo(() => glowTexture("#ffbf6e"), []);
+  // Sodium lamps: a deep orange, as most of Dhaka's still are.
+  const glow = useMemo(() => glowTexture("#ffb15a"), []);
+  const pool = useMemo(() => glowTexture("#ffa44a"), []);
   const beam = useMemo(() => beamTexture(), []);
   // Where each lamp's light comes from: the end of its arm, over the road.
   const heads3 = useMemo(() => spots.map((s) => ({ x: s.x - s.nx * 2.05, z: s.z - s.nz * 2.05 })), [spots]);
@@ -200,7 +203,7 @@ function Lamps({ beams }: { beams: boolean }) {
       </instancedMesh>
       <instancedMesh ref={lenses} args={[undefined, undefined, spots.length]}>
         <planeGeometry args={[0.62, 0.26]} />
-        <meshBasicMaterial color={[3.4, 2.6, 1.5]} toneMapped={false} />
+        <meshBasicMaterial color={[3.6, 2.2, 0.9]} toneMapped={false} />
       </instancedMesh>
       <points>
         <bufferGeometry>
@@ -217,7 +220,7 @@ function Lamps({ beams }: { beams: boolean }) {
       {beams && (
         <instancedMesh ref={cones} args={[undefined, undefined, spots.length]} renderOrder={2}>
           <cylinderGeometry args={[0.3, 3.2, 7.6, 20, 1, true]} />
-          <meshBasicMaterial map={beam} color="#ffd59a" transparent opacity={0.07} depthWrite={false} side={THREE.DoubleSide} forceSinglePass blending={THREE.AdditiveBlending} toneMapped={false} />
+          <meshBasicMaterial map={beam} color="#ffb766" transparent opacity={0.07} depthWrite={false} side={THREE.DoubleSide} forceSinglePass blending={THREE.AdditiveBlending} toneMapped={false} />
         </instancedMesh>
       )}
     </group>
@@ -459,15 +462,16 @@ function Weather() {
     wet.current += ((getUi().rain ? 1 : 0) - wet.current) * Math.min(1, dt * 0.35);
     const fog = scene.fog as THREE.Fog | null;
     if (!fog) return;
-    fog.near = 45 - 25 * wet.current;
-    fog.far = 230 - 100 * wet.current;
+    fog.near = 38 - 20 * wet.current;
+    fog.far = 215 - 90 * wet.current;
     fog.color.lerpColors(NIGHT_FOG, RAIN_FOG, wet.current);
   });
   return null;
 }
 
-const NIGHT_FOG = new THREE.Color("#0a1020");
-const RAIN_FOG = new THREE.Color("#121a28");
+// Dhaka's night air: haze lit dull orange-brown by the lamps; greyer in the rain.
+const NIGHT_FOG = new THREE.Color("#211a16");
+const RAIN_FOG = new THREE.Color("#1a1b1d");
 
 // The rickshaw collides as three circles along its length: front wheel, middle and back.
 const PROBES = [0.85, 0, -0.85];
@@ -815,73 +819,187 @@ function fleetFor(tier: Tier) {
   return FLEET.filter((v) => RANK[v.min] <= RANK[tier]);
 }
 
-/** The city beyond: tall blocks with lit windows, instanced and fogged. */
+/** The city beyond the shops: Dhaka's blocks of flats, five to nine floors mostly, a few taller,
+ * crowded close, in their faded colours, every window under a sunshade and behind a grille, lit
+ * by tube lights or dark; water tanks on the roofs and a lit billboard here and there. Instanced,
+ * one draw call for the blocks; the haze swallows the far ones. */
 function Skyline() {
   const blocks = useMemo(() => {
     const rand = seeded(5);
-    const out: { x: number; z: number; w: number; d: number; h: number }[] = [];
-    for (let i = 0; i < 90; i++) {
+    const out: { x: number; z: number; w: number; d: number; h: number; turn: number; colour: THREE.Color }[] = [];
+    for (let i = 0; i < 120; i++) {
       const a = rand() * Math.PI * 2;
-      const r = 1.15 + rand() * 0.6;
+      const r = 1.12 + rand() * 0.7;
       const x = Math.cos(a) * (BOUNDS.x + 18) * r;
       const z = Math.sin(a) * (BOUNDS.z + 18) * r;
-      out.push({ x, z, w: 8 + rand() * 12, d: 8 + rand() * 12, h: 12 + rand() * 42 });
+      // Floors: mostly five to nine, now and then a tower of twelve or more.
+      const t = rand();
+      const floors = t < 0.7 ? 5 + Math.floor(rand() * 5) : t < 0.94 ? 9 + Math.floor(rand() * 4) : 13 + Math.floor(rand() * 5);
+      out.push({
+        x,
+        z,
+        w: 3 * (3 + Math.floor(rand() * 4)),
+        d: 3 * (3 + Math.floor(rand() * 4)),
+        h: floors * 3.1,
+        // Facing the ring, roughly.
+        turn: -a + Math.PI / 2 + (rand() - 0.5) * 0.3,
+        colour: new THREE.Color(CITY_COLOURS[Math.floor(rand() * CITY_COLOURS.length)]),
+      });
     }
     return out;
   }, []);
   const ref = useRef<THREE.InstancedMesh>(null);
-  const material = useMemo(
-    () =>
-      new THREE.MeshStandardMaterial({
-        map: facadeTexture("#1a1f2a", 44, 8, 10, 0.35),
-        emissiveMap: facadeGlowTexture(44, 8, 10, 0.35),
-        emissive: new THREE.Color("#ffffff"),
-        emissiveIntensity: 0.8,
-      }),
-    [],
-  );
+  const tanks = useRef<THREE.InstancedMesh>(null);
+  const boards = useRef<THREE.InstancedMesh>(null);
+  const textures = useMemo(() => cityBlockTextures(), []);
+  const material = useMemo(() => {
+    const m = new THREE.MeshStandardMaterial({ map: textures.map, emissiveMap: textures.emissive, emissive: new THREE.Color("#ffffff"), emissiveIntensity: 0.85, roughness: 0.95 });
+    m.onBeforeCompile = (shader) => {
+      // Each face shows as many 12 m tiles as it is big (the boxes are scaled per block), from one
+      // of four kinds of block; roofs are plain and dark.
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vCity;\nvarying float vKind;\nvarying float vRoof;")
+        .replace(
+          "#include <uv_vertex>",
+          `#include <uv_vertex>
+          {
+            float lx = length(instanceMatrix[0].xyz);
+            float ly = length(instanceMatrix[1].xyz);
+            float lz = length(instanceMatrix[2].xyz);
+            vec2 size = abs(normal.x) > 0.5 ? vec2(lz, ly) : abs(normal.z) > 0.5 ? vec2(lx, ly) : vec2(lx, lz);
+            vCity = uv * size / vec2(12.0, 12.4);
+            vKind = floor(fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453) * 4.0);
+            vRoof = abs(normal.y) > 0.5 ? 1.0 : 0.0;
+          }`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vCity;\nvarying float vKind;\nvarying float vRoof;")
+        .replace(
+          "#include <map_fragment>",
+          // The kind is a whole number, but interpolated it can come out a hair under: round it.
+          `float kind = floor(vKind + 0.5);
+          vec2 cityUv = fract(vCity) * 0.5 + vec2(mod(kind, 2.0), floor(kind / 2.0)) * 0.5;
+          // Sampled with the unbroken coordinates' gradients, so no seam shows where the tiles wrap.
+          vec2 cityDx = dFdx(vCity * 0.5);
+          vec2 cityDy = dFdy(vCity * 0.5);
+          diffuseColor *= vRoof > 0.5 ? vec4(0.2, 0.19, 0.18, 1.0) : textureGrad(map, cityUv, cityDx, cityDy);`,
+        )
+        .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance *= vRoof > 0.5 ? vec3(0.0) : textureGrad(emissiveMap, cityUv, cityDx, cityDy).rgb;");
+    };
+    m.customProgramCacheKey = () => "dhaka-city";
+    return m;
+  }, [textures]);
+  const boardMaterial = useMemo(() => {
+    const map = billboardTextures();
+    return new THREE.MeshBasicMaterial({ map, toneMapped: false, color: new THREE.Color(0.85, 0.85, 0.85) });
+  }, []);
+  // Two or three tanks on each roof; a billboard on every eighth.
+  const roofs = useMemo(() => {
+    const rand = seeded(77);
+    const out: { x: number; y: number; z: number; s: number }[] = [];
+    const ads: { x: number; y: number; z: number; turn: number; ad: number }[] = [];
+    blocks.forEach((b, i) => {
+      const n = 1 + Math.floor(rand() * 3);
+      for (let k = 0; k < n; k++) {
+        const lx = (rand() - 0.5) * (b.w - 3);
+        const lz = (rand() - 0.5) * (b.d - 3);
+        out.push({ x: b.x + lx * Math.cos(b.turn) + lz * Math.sin(b.turn), y: b.h, z: b.z - lx * Math.sin(b.turn) + lz * Math.cos(b.turn), s: 0.8 + rand() * 0.5 });
+      }
+      if (i % 8 === 3) ads.push({ x: b.x, y: b.h + 2.4, z: b.z, turn: b.turn, ad: Math.floor(rand() * 4) });
+    });
+    return { tanks: out, ads };
+  }, [blocks]);
+  const boardGeometry = useMemo(() => {
+    // One quad per billboard, each showing its ad from the atlas, facing the ring.
+    const geos = roofs.ads.map((a) => {
+      const g = new THREE.PlaneGeometry(9, 4.5);
+      const uv = g.attributes.uv;
+      const u0 = (a.ad % 2) * 0.5;
+      const v0 = (1 - Math.floor(a.ad / 2)) * 0.5;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * 0.5, v0 + uv.getY(i) * 0.5);
+      g.rotateY(a.turn + Math.PI);
+      g.translate(a.x, a.y, a.z);
+      return g;
+    });
+    return geos.length ? mergeGeometries(geos) : new THREE.BufferGeometry();
+  }, [roofs]);
   useLayoutEffect(() => {
     const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
     blocks.forEach((b, i) => {
-      m.compose(new THREE.Vector3(b.x, b.h / 2, b.z), new THREE.Quaternion(), new THREE.Vector3(b.w, b.h, b.d));
+      m.compose(new THREE.Vector3(b.x, b.h / 2, b.z), q.setFromAxisAngle(up, b.turn), new THREE.Vector3(b.w, b.h, b.d));
       ref.current?.setMatrixAt(i, m);
+      ref.current?.setColorAt(i, b.colour);
     });
-    if (ref.current) ref.current.instanceMatrix.needsUpdate = true;
-  }, [blocks]);
+    roofs.tanks.forEach((t, i) => {
+      m.compose(new THREE.Vector3(t.x, t.y + 0.6 * t.s, t.z), q.identity(), new THREE.Vector3(t.s, t.s, t.s));
+      tanks.current?.setMatrixAt(i, m);
+    });
+    for (const r of [ref, tanks]) {
+      if (!r.current) continue;
+      r.current.instanceMatrix.needsUpdate = true;
+      if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
+    }
+  }, [blocks, roofs]);
+  useEffect(
+    () => () => {
+      textures.map.dispose();
+      textures.emissive.dispose();
+      material.dispose();
+      boardMaterial.map?.dispose();
+      boardMaterial.dispose();
+      boardGeometry.dispose();
+    },
+    [textures, material, boardMaterial, boardGeometry],
+  );
   return (
-    <instancedMesh ref={ref} args={[undefined, material, blocks.length]}>
-      <boxGeometry args={[1, 1, 1]} />
-    </instancedMesh>
+    <group>
+      <instancedMesh ref={ref} args={[undefined, material, blocks.length]}>
+        <boxGeometry args={[1, 1, 1]} />
+      </instancedMesh>
+      <instancedMesh ref={tanks} args={[undefined, undefined, roofs.tanks.length]}>
+        <cylinderGeometry args={[0.65, 0.65, 1.2, 10]} />
+        <meshStandardMaterial color="#1a1a1c" roughness={0.6} />
+      </instancedMesh>
+      <mesh ref={boards} geometry={boardGeometry} material={boardMaterial} />
+    </group>
   );
 }
 
+/** Faded Dhaka colours: off-white, cream, pale pink, pale green, pale blue, grey, brick, yellow. */
+const CITY_COLOURS = ["#e2ddd2", "#d9c9a3", "#d6aea6", "#b9c6aa", "#aebdcb", "#a4a29b", "#a8664d", "#dccb86", "#e2ddd2", "#c9c3b8"];
 
+/**
+ * Dhaka's night sky: no stars, a lid of haze lit dull orange from below by the city's lamps,
+ * darker overhead; the moon only a smudge of light through it.
+ */
 function Sky() {
-  const stars = useMemo(() => {
-    const rand = seeded(9);
-    const p = new Float32Array(900 * 3);
-    for (let i = 0; i < 900; i++) {
-      const a = rand() * Math.PI * 2;
-      const e = 0.08 + rand() * 1.3;
-      p.set([Math.cos(a) * Math.cos(e) * 320, Math.sin(e) * 320, Math.sin(a) * Math.cos(e) * 320], i * 3);
+  const dome = useMemo(() => {
+    const g = new THREE.SphereGeometry(420, 32, 16);
+    const pos = g.attributes.position;
+    const colours = new Float32Array(pos.count * 3);
+    const low = new THREE.Color("#4a3322");
+    const mid = new THREE.Color("#231a17");
+    const high = new THREE.Color("#0c0b0e");
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i) / 420;
+      if (y < 0.12) c.lerpColors(low, mid, THREE.MathUtils.smoothstep(y, -0.05, 0.12));
+      else c.lerpColors(mid, high, THREE.MathUtils.smoothstep(y, 0.12, 0.6));
+      colours.set([c.r, c.g, c.b], i * 3);
     }
-    return p;
+    g.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+    return g;
   }, []);
-  const glow = useMemo(() => glowTexture("#fff2d6"), []);
+  const glow = useMemo(() => glowTexture("#e8d7bd"), []);
   return (
     <group>
-      <points>
-        <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[stars, 3]} />
-        </bufferGeometry>
-        <pointsMaterial color="#dfe8ff" size={1.3} sizeAttenuation={false} fog={false} />
-      </points>
-      <mesh position={[140, 110, -230]}>
-        <sphereGeometry args={[11, 24, 16]} />
-        <meshBasicMaterial color="#fff4d6" fog={false} toneMapped={false} />
+      <mesh geometry={dome} renderOrder={-1}>
+        <meshBasicMaterial vertexColors side={THREE.BackSide} fog={false} depthWrite={false} />
       </mesh>
-      <sprite position={[140, 110, -232]} scale={[90, 90, 1]}>
-        <spriteMaterial map={glow} transparent opacity={0.5} fog={false} depthWrite={false} blending={THREE.AdditiveBlending} />
+      <sprite position={[140, 120, -230]} scale={[70, 70, 1]}>
+        <spriteMaterial map={glow} transparent opacity={0.22} fog={false} depthWrite={false} blending={THREE.AdditiveBlending} />
       </sprite>
     </group>
   );
@@ -995,12 +1113,12 @@ export default function Scene({ events, wide, onLoaded }: { events: SceneEvents;
         if (w.__photo) Object.assign(w.__photo, { gl, camera, scene });
       }}
     >
-      <color attach="background" args={["#060a15"]} />
-      <fog attach="fog" args={["#0a1020", 45, 230]} />
-      <hemisphereLight args={["#4a63a8", "#161b24", set.lights ? 0.85 : 1.05]} />
+      <color attach="background" args={["#0d0b0c"]} />
+      <fog attach="fog" args={[NIGHT_FOG.getStyle(), 38, 215]} />
+      <hemisphereLight args={["#6a5d66", "#1d1814", set.lights ? 0.85 : 1.05]} />
       <ambientLight intensity={0.18} />
       <NightReflections intensity={0.9} sky={moonlitReflections()} />
-      <directionalLight position={[140, 110, -230]} intensity={0.55} color="#a9bcff" />
+      <directionalLight position={[140, 110, -230]} intensity={0.4} color="#c4c0d8" />
       <Sky />
       <Suspense fallback={<Ground />}>
         <TexturedGround />
@@ -1020,6 +1138,7 @@ export default function Scene({ events, wide, onLoaded }: { events: SceneEvents;
       <Rickshaw />
       <Vendors />
       <Streetscape />
+      <Festoons />
       <Suspense fallback={null}>
         <PassengerPerson />
         <Crowd />

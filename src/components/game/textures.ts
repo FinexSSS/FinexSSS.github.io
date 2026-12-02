@@ -143,7 +143,8 @@ export function facadeTexture(wall: string, seed: number, cols = 6, rows = 4, li
     for (let k = 0; k < cols; k++) {
       const on = rand() < lit;
       const warm = rand();
-      ctx.fillStyle = on ? (warm < 0.7 ? "#ffcf7a" : warm < 0.9 ? "#fff1c9" : "#9fd8ff") : "#151821";
+      // Most Dhaka windows that are lit are lit by tube lights: cool white; some by warmer bulbs.
+      ctx.fillStyle = on ? (warm < 0.6 ? "#eef6ff" : warm < 0.88 ? "#ffd9a3" : "#ffc4d6") : "#151821";
       const x = k * cw + cw * 0.22;
       const y = r * rh + rh * 0.2;
       ctx.fillRect(x, y, cw * 0.56, rh * 0.55);
@@ -187,10 +188,142 @@ export function facadeGlowTexture(seed: number, cols = 6, rows = 4, lit = 0.55) 
       const on = rand() < lit;
       const warm = rand();
       if (!on) continue;
-      ctx.fillStyle = warm < 0.7 ? "#ffb347" : warm < 0.9 ? "#ffe9b0" : "#7cc8ff";
+      ctx.fillStyle = warm < 0.6 ? "#dcebff" : warm < 0.88 ? "#ffc27a" : "#ffa8c4";
       ctx.fillRect(k * cw + cw * 0.22, r * rh + rh * 0.2, cw * 0.56, rh * 0.55);
     }
   }
+  return finish(c);
+}
+
+/**
+ * The city's blocks, four kinds in one 512 x 512 atlas, each tile 4 bays (12 m) by 4 floors
+ * (12.4 m): plastered walls, near white (the block's own colour tints them), with a sunshade slab
+ * over every window, iron grilles, a balcony here and there with its railing, AC boxes, and the
+ * monsoon's black streaks. In the light map: tube lights (most windows that are lit, cool white),
+ * some warmer bulbs, curtains glowing pink or blue, and the dark of everyone asleep.
+ */
+export function cityBlockTextures() {
+  const S = 512;
+  const T = S / 2;
+  const { c, ctx } = canvas(S, S);
+  const { c: gc, ctx: g } = canvas(S, S);
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, S, S);
+  const rand = seeded(4242);
+  for (let v = 0; v < 4; v++) {
+    const ox = (v % 2) * T;
+    const oy = (1 - Math.floor(v / 2)) * T;
+    // The wall: off-white plaster, unevenly weathered.
+    ctx.fillStyle = "#ece7dc";
+    ctx.fillRect(ox, oy, T, T);
+    for (let i = 0; i < 60; i++) {
+      ctx.fillStyle = `rgba(${90 + rand() * 40},${85 + rand() * 30},${70 + rand() * 25},${0.04 + rand() * 0.08})`;
+      ctx.fillRect(ox + rand() * T, oy + rand() * T, 6 + rand() * 40, 4 + rand() * 30);
+    }
+    const bay = T / 4;
+    const floor = T / 4;
+    const balconies = v === 1 || v === 3;
+    for (let f = 0; f < 4; f++) {
+      const y = oy + f * floor;
+      for (let b = 0; b < 4; b++) {
+        const x = ox + b * bay;
+        const wide = balconies && (b === 1 || b === 2);
+        const wx = x + bay * (wide ? 0.08 : 0.2);
+        const ww = bay * (wide ? 0.84 : 0.6);
+        const wy = y + floor * 0.26;
+        const wh = floor * (wide ? 0.62 : 0.46);
+        // Glass (dark by day-light shading; the light map makes the lit ones glow).
+        ctx.fillStyle = "#1b1f24";
+        ctx.fillRect(wx, wy, ww, wh);
+        const r = rand();
+        const lit = r < 0.36 ? "#e6f2ff" : r < 0.5 ? "#ffd29a" : r < 0.56 ? "#ffb0c8" : r < 0.6 ? "#a9d0ff" : null;
+        if (lit) {
+          g.fillStyle = lit;
+          // Not always the whole window: a curtain half drawn.
+          const part = rand() < 0.3 ? 0.4 + rand() * 0.4 : 1;
+          g.fillRect(wx, wy + wh * (1 - part), ww, wh * part);
+        }
+        // Iron grille: bars and a cross rail, over glass and glow alike.
+        for (const k of [ctx, g]) {
+          k.fillStyle = k === g ? "rgba(0,0,0,0.75)" : "rgba(60,62,66,0.9)";
+          for (let i = 1; i < 6; i++) k.fillRect(wx + (ww * i) / 6 - 0.7, wy, 1.4, wh);
+          k.fillRect(wx, wy + wh * 0.5, ww, 1.4);
+        }
+        // A balcony's railing across the bottom half, and what is drying on it.
+        if (wide) {
+          ctx.fillStyle = "#5d6066";
+          ctx.fillRect(wx - 2, wy + wh * 0.55, ww + 4, 2);
+          for (let i = 0; i <= 10; i++) ctx.fillRect(wx + (ww * i) / 10, wy + wh * 0.55, 1.2, wh * 0.45);
+          g.fillStyle = "rgba(0,0,0,0.8)";
+          g.fillRect(wx, wy + wh * 0.55, ww, wh * 0.45);
+          if (rand() < 0.6) {
+            const cloth = ["#c0392b", "#2e86c1", "#f1c40f", "#8e44ad", "#16a085", "#ecf0f1"][Math.floor(rand() * 6)];
+            ctx.fillStyle = cloth;
+            ctx.fillRect(wx + ww * rand() * 0.6, wy + wh * 0.6, ww * 0.3, wh * 0.3);
+          }
+        }
+        // The sunshade slab over the window, its shadow under it, and a sill.
+        ctx.fillStyle = "#cfc9bc";
+        ctx.fillRect(wx - bay * 0.06, wy - floor * 0.09, ww + bay * 0.12, floor * 0.06);
+        ctx.fillStyle = "rgba(0,0,0,0.35)";
+        ctx.fillRect(wx - bay * 0.06, wy - floor * 0.03, ww + bay * 0.12, floor * 0.05);
+        ctx.fillStyle = "rgba(0,0,0,0.3)";
+        ctx.fillRect(wx - 1, wy + wh, ww + 2, 2);
+        // An AC box under some windows.
+        if (!wide && rand() < 0.18) {
+          ctx.fillStyle = "#d9d9d4";
+          ctx.fillRect(wx + ww * 0.2, wy + wh + 3, ww * 0.6, floor * 0.13);
+          ctx.fillStyle = "rgba(0,0,0,0.3)";
+          ctx.fillRect(wx + ww * 0.25, wy + wh + 6, ww * 0.5, 1.5);
+        }
+        // Monsoon stains running down from the slab's ends.
+        for (const sx of [wx - bay * 0.05, wx + ww + bay * 0.02]) {
+          if (rand() < 0.4) continue;
+          const len = floor * (0.3 + rand() * 0.9);
+          const st = ctx.createLinearGradient(0, wy - floor * 0.03, 0, wy + len);
+          st.addColorStop(0, "rgba(30,28,22,0.45)");
+          st.addColorStop(1, "rgba(30,28,22,0)");
+          ctx.fillStyle = st;
+          ctx.fillRect(sx, wy - floor * 0.03, bay * (0.03 + rand() * 0.05), len);
+        }
+      }
+      // The floor line: a band where each slab meets the wall.
+      ctx.fillStyle = "rgba(0,0,0,0.12)";
+      ctx.fillRect(ox, y + floor - 2, T, 2);
+    }
+  }
+  return { map: finish(c), emissive: finish(gc) };
+}
+
+/** Rooftop billboards, lit: four ads in a 512 x 256 atlas (2 x 2). */
+export function billboardTextures() {
+  const { c, ctx } = canvas(512, 256);
+  const ads = [
+    { bg: "#d62828", ink: "#ffffff", top: "আলো পেইন্টস", line: "রঙে রঙে ঘর সাজান" },
+    { bg: "#1d3557", ink: "#ffd166", top: "সোনালী টেলিকম", line: "রিচার্জ · বিকাশ · ফ্লেক্সি" },
+    { bg: "#2a9d8f", ink: "#ffffff", top: "নিউ মডেল কোচিং", line: "ভর্তি চলছে · ২০২৭" },
+    { bg: "#f4a261", ink: "#1d1d1d", top: "ঢাকা ডেন্টাল কেয়ার", line: "সকাল ১০টা - রাত ১০টা" },
+  ];
+  ads.forEach((a, i) => {
+    const x = (i % 2) * 256;
+    const y = Math.floor(i / 2) * 128;
+    ctx.fillStyle = a.bg;
+    ctx.fillRect(x, y, 256, 128);
+    ctx.fillStyle = "rgba(255,255,255,0.12)";
+    ctx.fillRect(x, y, 256, 40);
+    ctx.fillStyle = a.ink;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    let size = 40;
+    ctx.font = `600 ${size}px ${families.bangla}`;
+    while (ctx.measureText(a.top).width > 232 && size > 18) {
+      size -= 2;
+      ctx.font = `600 ${size}px ${families.bangla}`;
+    }
+    ctx.fillText(a.top, x + 128, y + 50);
+    ctx.font = `600 18px ${families.bangla}`;
+    ctx.fillText(a.line, x + 128, y + 98);
+  });
   return finish(c);
 }
 

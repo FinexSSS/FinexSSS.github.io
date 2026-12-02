@@ -69,17 +69,18 @@ const west = (z: number, rest: Omit<Place, "x" | "z" | "facing" | "anchor">): Pl
   anchor: { x: -64, z, r: 10 },
 });
 
+// Wall colours: Dhaka plaster, faded (off-white, ochre, dusty pink, pale green, sand).
 export const PLACES: Place[] = [
-  north(-34, { slug: "uddhar", kind: "repair", w: 18, d: 11, h: 11, colour: "#2b3a4d", sign: "uddhar · card rescue" }),
-  north(0, { slug: "khichuri", kind: "stall", w: 16, d: 9, h: 6, colour: "#5a2f22", sign: "khichuri খিচুড়ি" }),
-  north(34, { slug: "jukto", kind: "painter", w: 18, d: 11, h: 13, colour: "#3d2f4f", sign: "jukto যুক্ত" }),
-  east(-14, { slug: "hypercopy", kind: "depot", w: 22, d: 12, h: 8, colour: "#2f4a3f", sign: "HyperCopy · 3.4× faster" }),
-  east(15, { slug: "roadledger", kind: "garage", w: 20, d: 12, h: 8, colour: "#4a3b26", sign: "RoadLedger · rent-a-car" }),
-  south(34, { slug: "banglaguard", kind: "archive", w: 18, d: 11, h: 14, colour: "#3a2a2a", sign: "BanglaGuard" }),
-  south(0, { slug: "advising-system", kind: "university", w: 22, d: 12, h: 12, colour: "#5b4a3a", sign: "University Advising" }),
-  south(-34, { slug: "startsmart", kind: "office", w: 18, d: 11, h: 16, colour: "#1f3b4d", sign: "StartSmart" }),
-  west(-14, { slug: "compiler-lab-guide", kind: "school", w: 18, d: 11, h: 9, colour: "#33473a", sign: "CSE420 lab" }),
-  west(15, { slug: "shared-traditions", kind: "stage", w: 16, d: 10, h: 5, colour: "#4d2a3f", sign: "Shared Traditions" }),
+  north(-34, { slug: "uddhar", kind: "repair", w: 18, d: 11, h: 11, colour: "#a9a497", sign: "uddhar · card rescue" }),
+  north(0, { slug: "khichuri", kind: "stall", w: 16, d: 9, h: 6, colour: "#b98d62", sign: "khichuri খিচুড়ি" }),
+  north(34, { slug: "jukto", kind: "painter", w: 18, d: 11, h: 13, colour: "#a49ab4", sign: "jukto যুক্ত" }),
+  east(-14, { slug: "hypercopy", kind: "depot", w: 22, d: 12, h: 8, colour: "#98ab9e", sign: "HyperCopy · 3.4× faster" }),
+  east(15, { slug: "roadledger", kind: "garage", w: 20, d: 12, h: 8, colour: "#c2ad83", sign: "RoadLedger · rent-a-car" }),
+  south(34, { slug: "banglaguard", kind: "archive", w: 18, d: 11, h: 14, colour: "#b3877b", sign: "BanglaGuard" }),
+  south(0, { slug: "advising-system", kind: "university", w: 22, d: 12, h: 12, colour: "#bfa384", sign: "University Advising" }),
+  south(-34, { slug: "startsmart", kind: "office", w: 18, d: 11, h: 16, colour: "#8c9fae", sign: "StartSmart" }),
+  west(-14, { slug: "compiler-lab-guide", kind: "school", w: 18, d: 11, h: 9, colour: "#a7b39a", sign: "CSE420 lab" }),
+  west(15, { slug: "shared-traditions", kind: "stage", w: 16, d: 10, h: 5, colour: "#c09aa8", sign: "Shared Traditions" }),
   {
     slug: "yggdrasil",
     kind: "tree",

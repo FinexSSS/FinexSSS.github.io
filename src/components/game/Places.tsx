@@ -48,8 +48,8 @@ function Walls({ place, seed, plaster, normal }: { place: Place; seed: number; p
   const materials = useMemo(() => {
     const cols = Math.max(3, Math.round(w / 3));
     const rows = Math.max(2, Math.round(h / 3.2));
-    const map = facadeTexture(colour, seed, cols, rows, 0.6, plaster, Math.max(2, Math.round(w / 6)));
-    const glow = facadeGlowTexture(seed, cols, rows, 0.6);
+    const map = facadeTexture(colour, seed, cols, rows, 0.45, plaster, Math.max(2, Math.round(w / 6)));
+    const glow = facadeGlowTexture(seed, cols, rows, 0.45);
     const side = new THREE.MeshStandardMaterial({
       map,
       normalMap: normal ?? null,
