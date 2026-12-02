@@ -402,7 +402,7 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
       let gap = Infinity;
       const keep = KEEP[v.kind] ?? 1;
       fleet.forEach((w, j) => {
-        if (j === i || w.lane !== v.lane) return;
+        if (j === i || w.lane !== v.lane || (w.kind === "rickshaw") !== (v.kind === "rickshaw")) return;
         const apart = Math.abs((KEEP[w.kind] ?? 1) - keep) * Math.abs(lane.offset);
         if (apart > (size.w + KIND_SIZE[w.kind].w) / 2 - 0.1) return;
         const du = (((dir * (s[j].u - s[i].u)) % 1) + 1) % 1;

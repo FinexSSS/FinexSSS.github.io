@@ -308,12 +308,14 @@ export type Heard = { id: number; kind: EngineKind; x: number; z: number; pace: 
 function poolOf(kind: EngineKind, a: { ctx: AudioContext; mix: GainNode; send: GainNode }) {
   let pool = pools[kind];
   if (pool) return pool;
-  const b = buf(`engine-${kind}`, ENGINES[kind].make);
+  // Not made yet (they are made in quiet moments): heard from the next time.
+  const b = buffers.get(`engine-${kind}`);
+  if (!b) return null;
   pool = [];
   const n = ENGINES[kind].voices[isPhone() ? 1 : 0];
   for (let i = 0; i < n; i++) {
     const src = a.ctx.createBufferSource();
-    src.buffer = b ?? null;
+    src.buffer = b;
     src.loop = true;
     const gain = a.ctx.createGain();
     gain.gain.value = 0;
@@ -339,6 +341,7 @@ export function setVehicles(list: Heard[]) {
   const now = a.ctx.currentTime;
   for (const kind of Object.keys(ENGINES) as EngineKind[]) {
     const pool = poolOf(kind, a);
+    if (!pool) continue;
     const near = list
       .filter((v) => v.kind === kind)
       .map((v) => ({ v, d: Math.hypot(v.x - ear.x, v.z - ear.z) }))
@@ -457,8 +460,11 @@ export function setChain(speed: number) {
 export function setMurmurAt(x: number, z: number, level: number) {
   if (!ctx || !mix || !send) return;
   if (!loops.murmur) {
+    // Four seconds of voices take a moment to make: wait until they have been, in a quiet moment.
+    const babble = buffers.get("babble");
+    if (!babble) return;
     const src = ctx.createBufferSource();
-    src.buffer = buf("babble", S.babbleBuffer) ?? null;
+    src.buffer = babble;
     src.loop = true;
     const g = ctx.createGain();
     g.gain.value = 0;

@@ -868,6 +868,9 @@ export function PassengerPerson() {
         if (s.person) {
           s.person.root.position.set(trip.at.x, 0, trip.at.z);
           s.person.root.rotation.set(0, Math.atan2(-trip.at.nx, -trip.at.nz), 0);
+          // Someone new on the street comes into view gradually, not all at once.
+          s.person.fade = 0;
+          s.person.fadeTo = 1;
         }
       }
       s.phase = null;
@@ -901,7 +904,7 @@ export function PassengerPerson() {
     if (beacon.current) beacon.current.visible = !!trip && (trip.phase === "riding" || trip.phase === "boarding");
     if (marker.current) marker.current.visible = !!trip && trip.phase === "waiting";
     if (!trip || !p) return;
-    p.root.visible = true;
+    p.root.visible = s.own ? p.fadeBy(dt, Math.hypot(p.root.position.x - rider.x, p.root.position.z - rider.z)) : true;
     p.root.matrixWorldAutoUpdate = true;
     p.dirty = true;
     const male = p.who[0] === "m";

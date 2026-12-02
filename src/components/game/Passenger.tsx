@@ -14,14 +14,16 @@ import { useRef } from "react";
 import { bySlug } from "@/content/projects";
 
 import { giveBack, nearestAskable, passengers, type Role } from "./People";
-import { roadside } from "./solids";
+import { pushOut, roadside, SOLIDS } from "./solids";
 import { deliver, type Dialog, getUi, type Line, rider, setUi, type Trip } from "./state";
 import { PLACES, RING } from "./world";
 
-/** Footpath spots where people wait, away from the shops' doors. */
-const SPOTS = roadside(22, RING.width / 2 + 2.6).filter((s) =>
-  PLACES.every((p) => Math.hypot(s.x - p.anchor.x, s.z - p.anchor.z) > p.anchor.r + 4),
-);
+/** Where people wait: on the footpath between the shops, and across the road at the park's edge
+ * (facing the road either way), away from the shops' doors and clear of stalls, poles and trees. */
+const SPOTS = [
+  ...roadside(6, RING.width / 2 + 2.6),
+  ...roadside(9, -(RING.width / 2 + 2.6), 4).map((s) => ({ ...s, nx: -s.nx, nz: -s.nz })),
+].filter((s) => PLACES.every((p) => Math.hypot(s.x - p.anchor.x, s.z - p.anchor.z) > p.anchor.r + 4) && !pushOut(s.x, s.z, 0.45, SOLIDS).hit);
 
 export type TripEvents = { board: () => void; paid: () => void };
 
@@ -221,7 +223,9 @@ export function TripDirector({ events }: { events: TripEvents }) {
         const d = far(s, rider.x, rider.z);
         return d > 25 && d < 120 && (!target || far(s, target.anchor.x, target.anchor.z) > 40);
       });
-      const at = pick(near.length ? near : SPOTS);
+      // Never where the rickshaw is standing (someone new appearing beside it): if no spot is at a
+      // good distance, the farthest one.
+      const at = near.length ? pick(near) : SPOTS.reduce((b, s) => (far(s, rider.x, rider.z) > far(b, rider.x, rider.z) ? s : b));
       const fare = fareTo(at.x, at.z, to);
       setUi({ trip: { phase: "waiting", at, to, fare, agreed: fare } });
       return;
