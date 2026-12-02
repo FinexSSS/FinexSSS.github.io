@@ -337,6 +337,7 @@ const HORN: Record<(typeof FLEET)[number]["kind"], HornKind[]> = {
   rickshaw: [],
   bus: ["bus", "musical", "bus"],
   bike: ["bike"],
+  cycle: [],
 };
 const ENGINE: Partial<Record<(typeof FLEET)[number]["kind"], EngineKind>> = {
   cng: "cng",
@@ -351,7 +352,9 @@ const heard: Heard[] = [];
 
 /** How far from the middle of the road each kind keeps: rickshaws by the kerb, motorbikes squeezing
  * past on the inside, everything else in the lane. */
-const KEEP: Partial<Record<(typeof FLEET)[number]["kind"], number>> = { rickshaw: 1.6, bike: 0.45 };
+const KEEP: Partial<Record<(typeof FLEET)[number]["kind"], number>> = { rickshaw: 1.6, bike: 0.45, cycle: 1.45 };
+/** Pedalled, not driven: they keep to the kerb, and motor traffic goes round them. */
+const PEDALLED = new Set<string>(["rickshaw", "cycle"]);
 
 const MIRROR: [number, number, number] = [-1, 1, 1];
 /** Vehicles with someone at the wheel (a rickshaw's puller is part of it; the TATA's cab is opaque). */
@@ -404,7 +407,7 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
       let gap = Infinity;
       const keep = KEEP[v.kind] ?? 1;
       fleet.forEach((w, j) => {
-        if (j === i || w.lane !== v.lane || (w.kind === "rickshaw") !== (v.kind === "rickshaw")) return;
+        if (j === i || w.lane !== v.lane || PEDALLED.has(w.kind) !== PEDALLED.has(v.kind)) return;
         const apart = Math.abs((KEEP[w.kind] ?? 1) - keep) * Math.abs(lane.offset);
         if (apart > (size.w + KIND_SIZE[w.kind].w) / 2 - 0.1) return;
         const du = (((dir * (s[j].u - s[i].u)) % 1) + 1) % 1;
@@ -442,7 +445,7 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
       if (started && close && (atRider || (t - s[i].honked > 3 && Math.random() < dt / 15))) {
         s[i].honked = t;
         const kinds = HORN[v.kind];
-        if (v.kind === "rickshaw") bellAt(px, pz);
+        if (PEDALLED.has(v.kind)) bellAt(px, pz);
         else hornAt(kinds[Math.floor(Math.random() * kinds.length)], px, pz);
       }
       const engine = ENGINE[v.kind];

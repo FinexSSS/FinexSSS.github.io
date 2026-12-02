@@ -462,7 +462,7 @@ export function RealRickshaw({ spin }: { spin: React.RefObject<number> }) {
 // ---------------------------------------------------------------------------------------------
 // Traffic
 
-type Kind = "cng" | "corolla" | "hiace" | "lorry" | "truck" | "rickshaw" | "bus" | "bike";
+type Kind = "cng" | "corolla" | "hiace" | "lorry" | "truck" | "rickshaw" | "bus" | "bike" | "cycle";
 
 /** Where each vehicle's lights are, in its own space (front is +z), and its footprint. */
 const KINDS: Record<Kind, { head: [number, number, number][]; tail: [number, number, number][]; w: number; l: number }> = {
@@ -474,6 +474,7 @@ const KINDS: Record<Kind, { head: [number, number, number][]; tail: [number, num
   rickshaw: { head: [[0, 0.9, 0.86]], tail: [], w: 1.3, l: 2.7 },
   bus: { head: [[-0.92, 0.82, BUS.l / 2 + 0.02], [0.92, 0.82, BUS.l / 2 + 0.02]], tail: [[-1.05, 0.95, -BUS.l / 2 - 0.02], [1.05, 0.95, -BUS.l / 2 - 0.02]], w: BUS.w, l: BUS.l },
   bike: { head: [[0, 1.02, 0.86]], tail: [[0, 0.84, -0.98]], w: 0.8, l: 2.0 },
+  cycle: { head: [], tail: [[0, 0.74, -0.68]], w: 0.6, l: 1.8 },
 };
 
 function Lights({ kind }: { kind: Kind }) {
@@ -534,6 +535,194 @@ function TrafficRickshaw() {
 /** Each car its own colour: the materials its paint is made of, by the meshes' or materials' names. */
 const PAINT: Partial<Record<Kind, RegExp>> = { corolla: /main_paint/i, hiace: /^paint$/i };
 
+// ---------------------------------------------------------------------------------------------
+// A delivery rider on a bicycle: a black roadster drawn in code, a pink jacket, a pink box on his
+// back (no company's name), pedalling as fast as he rolls.
+
+const CYCLE = { saddle: new THREE.Vector3(0, 0.95, -0.2), grip: { x: 0.25, y: 1.0, z: 0.45 }, crank: new THREE.Vector3(0, 0.33, 0.1), arm: 0.17, pedalX: 0.12, wheel: 0.34 };
+
+function tube(a: THREE.Vector3, b: THREE.Vector3, r: number) {
+  const g = new THREE.CylinderGeometry(r, r, a.distanceTo(b), 6);
+  g.translate(0, a.distanceTo(b) / 2, 0);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  g.applyQuaternion(q);
+  g.translate(a.x, a.y, a.z);
+  return g.toNonIndexed();
+}
+
+/** The bicycle's frame, and its two wheels and crank as separate pieces to turn. */
+function bicycleParts() {
+  const p = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const head = p(0, 0.86, 0.38);
+  const seat = p(0, 0.88, -0.2);
+  const bb = CYCLE.crank;
+  const rear = p(0, CYCLE.wheel, -0.52);
+  const front = p(0, CYCLE.wheel, 0.52);
+  const frame = mergeGeometries([
+    tube(seat, head, 0.016),
+    tube(head, bb, 0.018),
+    tube(bb, seat, 0.017),
+    tube(bb, rear, 0.012),
+    tube(seat, rear, 0.011),
+    tube(head, front, 0.014),
+    tube(head, p(0, CYCLE.grip.y, CYCLE.grip.z), 0.014),
+    tube(p(-CYCLE.grip.x, CYCLE.grip.y, CYCLE.grip.z), p(CYCLE.grip.x, CYCLE.grip.y, CYCLE.grip.z), 0.012),
+    new THREE.BoxGeometry(0.15, 0.05, 0.26).translate(0, 0.92, -0.2).toNonIndexed(),
+    // A rear carrier and a mudguard.
+    new THREE.BoxGeometry(0.16, 0.015, 0.36).translate(0, 0.72, -0.48).toNonIndexed(),
+  ]);
+  const wheel = () => {
+    const parts = [new THREE.TorusGeometry(CYCLE.wheel, 0.022, 6, 24).toNonIndexed()];
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI;
+      parts.push(tube(p(Math.cos(a) * CYCLE.wheel, Math.sin(a) * CYCLE.wheel, 0), p(-Math.cos(a) * CYCLE.wheel, -Math.sin(a) * CYCLE.wheel, 0), 0.003));
+    }
+    const g = mergeGeometries(parts);
+    g.rotateY(Math.PI / 2);
+    return g;
+  };
+  // The crank: two arms and two pedals, about the x axis.
+  const crank = mergeGeometries([
+    new THREE.BoxGeometry(0.02, CYCLE.arm, 0.03).translate(CYCLE.pedalX - 0.03, CYCLE.arm / 2, 0).toNonIndexed(),
+    new THREE.BoxGeometry(0.02, CYCLE.arm, 0.03).translate(-CYCLE.pedalX + 0.03, -CYCLE.arm / 2, 0).toNonIndexed(),
+    new THREE.BoxGeometry(0.09, 0.02, 0.06).translate(CYCLE.pedalX, CYCLE.arm, 0).toNonIndexed(),
+    new THREE.BoxGeometry(0.09, 0.02, 0.06).translate(-CYCLE.pedalX, -CYCLE.arm, 0).toNonIndexed(),
+    new THREE.CylinderGeometry(0.09, 0.09, 0.01, 16).rotateZ(Math.PI / 2).translate(0.05, 0, 0).toNonIndexed(),
+  ]);
+  return { frame, wheel: wheel(), crank, rear, front };
+}
+
+let cycleParts: ReturnType<typeof bicycleParts> | null = null;
+const CYCLE_BLACK = new THREE.MeshStandardMaterial({ color: "#141618", roughness: 0.5, metalness: 0.5 });
+const CYCLE_TYRE = new THREE.MeshStandardMaterial({ color: "#0b0b0b", roughness: 0.9 });
+const PINK = new THREE.Color("#e2187a");
+const BOX = new THREE.MeshStandardMaterial({ color: "#d81b72", roughness: 0.6 });
+const BOX_LID = new THREE.MeshStandardMaterial({ color: "#f06aa8", roughness: 0.6 });
+
+/** A pink jacket over whatever the rider wears below the waist: the outfit is tinted above a height. */
+function jacketed(m: THREE.Material) {
+  const c = (m as THREE.MeshStandardMaterial).clone();
+  c.onBeforeCompile = (shader) => {
+    shader.uniforms.uPink = { value: PINK };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying float vHeight;")
+      .replace("#include <skinning_vertex>", "#include <skinning_vertex>\nvHeight = (modelMatrix * vec4(transformed, 1.0)).y;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vHeight;\nuniform vec3 uPink;")
+      .replace(
+        "#include <map_fragment>",
+        "#include <map_fragment>\nfloat jacket = smoothstep(1.0, 1.06, vHeight);\ndiffuseColor.rgb = mix(diffuseColor.rgb, uPink * (0.35 + dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * 1.2), jacket);",
+      );
+  };
+  c.customProgramCacheKey = () => "delivery-jacket";
+  return c;
+}
+
+function TrafficCycle() {
+  const person = useCopy("human");
+  const hipsHeight = useMemo(() => hipsHeightOf(person), [person]);
+  const root = useRef<THREE.Group>(null);
+  const wheels = useRef<(THREE.Mesh | null)[]>([]);
+  const crank = useRef<THREE.Mesh>(null);
+  const rig = useRef<Rig | null>(null);
+  const roll = useRef({ spin: 0, last: new THREE.Vector3(), ready: false });
+  const parts = useMemo(() => (cycleParts ??= bicycleParts()), []);
+  const at = useMemo(() => new THREE.Vector3(), []);
+  useLayoutEffect(() => {
+    // The rider's bones and limb lengths (the bicycle has no modelled crank: pedals are worked out).
+    rig.current = buildRig(new THREE.Group(), person);
+    const own: THREE.Material[] = [];
+    person.traverse((o) => {
+      const mesh = o as THREE.SkinnedMesh;
+      if (mesh.isSkinnedMesh && !Array.isArray(mesh.material) && /outfit/i.test(mesh.material.name)) {
+        mesh.material = jacketed(mesh.material);
+        own.push(mesh.material);
+      }
+    });
+    // The delivery box on his back, fixed to his spine so it leans with him.
+    const spine = person.getObjectByName("Spine_02");
+    const box = new THREE.Group();
+    box.add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.4, 0.3), BOX), new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.04, 0.31).translate(0, 0.21, 0), BOX_LID));
+    if (spine) {
+      person.updateMatrixWorld(true);
+      const s = person.worldToLocal(spine.getWorldPosition(new THREE.Vector3()));
+      box.position.set(0, s.y + 0.05, s.z - 0.26);
+      person.add(box);
+      person.updateMatrixWorld(true);
+      spine.attach(box);
+    }
+    return () => {
+      box.removeFromParent();
+      for (const c of box.children) (c as THREE.Mesh).geometry.dispose();
+      for (const m of own) m.dispose();
+    };
+  }, [person]);
+  useFrame(() => {
+    const g = root.current;
+    const r = rig.current;
+    if (!g || !r) return;
+    g.getWorldPosition(at);
+    const s = roll.current;
+    if (s.ready) s.spin += at.distanceTo(s.last) / CYCLE.wheel;
+    s.last.copy(at);
+    s.ready = true;
+    for (const w of wheels.current) if (w) w.rotation.x = s.spin;
+    const angle = s.spin / 2.4;
+    if (crank.current) crank.current.rotation.x = angle;
+    poseCyclist(r, g, angle);
+  });
+  return (
+    <group ref={root}>
+      <mesh geometry={parts.frame} material={CYCLE_BLACK} />
+      <mesh ref={(el) => void (wheels.current[0] = el)} geometry={parts.wheel} material={CYCLE_TYRE} position={parts.rear} />
+      <mesh ref={(el) => void (wheels.current[1] = el)} geometry={parts.wheel} material={CYCLE_TYRE} position={parts.front} />
+      <mesh ref={crank} geometry={parts.crank} material={CYCLE_BLACK} position={CYCLE.crank} />
+      <primitive object={person} position={[CYCLE.saddle.x, CYCLE.saddle.y - hipsHeight, CYCLE.saddle.z]} />
+    </group>
+  );
+}
+
+/** The cyclist: leaning over the bars, hands on the grips, each foot on its pedal at `angle`. */
+function poseCyclist(rig: Rig, g: THREE.Object3D, angle: number) {
+  const { b, left, t } = rig;
+  g.updateMatrixWorld(true);
+  t.fwd.set(0, 0, 1).transformDirection(g.matrixWorld);
+  t.up.set(0, 1, 0).transformDirection(g.matrixWorld);
+  t.side.set(left, 0, 0).transformDirection(g.matrixWorld);
+  const rock = Math.sin(angle) * 0.04;
+  b.hips.getWorldPosition(t.hips);
+  t.target.copy(t.hips).addScaledVector(t.up, Math.cos(0.62) * rig.spineLen).addScaledVector(t.fwd, Math.sin(0.62) * rig.spineLen).addScaledVector(t.side, rock);
+  aim(b.spine, b.neck, t.target);
+  b.neck.getWorldPosition(t.target);
+  t.target.addScaledVector(t.up, rig.neckLen).addScaledVector(t.fwd, rig.neckLen * 0.5);
+  aim(b.neck, b.headTop, t.target);
+  const legs = [
+    [b.lUp, b.lLeg, b.lFoot, b.lToe, 1, 0],
+    [b.rUp, b.rLeg, b.rFoot, b.rToe, -1, Math.PI],
+  ] as const;
+  for (const [upper, lower, foot, toe, sideSign, phase] of legs) {
+    // This foot's pedal, on its own side of the crank.
+    const a = angle + phase;
+    t.target.set(CYCLE.pedalX * left * sideSign, CYCLE.crank.y + Math.cos(a) * CYCLE.arm, CYCLE.crank.z + Math.sin(a) * CYCLE.arm);
+    g.localToWorld(t.target);
+    const pedal = t.target.clone();
+    t.target.addScaledVector(t.up, 0.07).addScaledVector(t.fwd, -0.08);
+    t.pole.copy(t.fwd).addScaledVector(t.side, 0.15 * sideSign);
+    reach(upper, lower, foot, t.target, t.pole, rig.thigh, rig.shin);
+    t.target.copy(pedal).addScaledVector(t.fwd, 0.08).addScaledVector(t.up, -0.02);
+    aim(foot, toe, t.target);
+  }
+  for (const [arm, fore, hand, sideSign] of [
+    [b.lArm, b.lFore, b.lHand, 1],
+    [b.rArm, b.rFore, b.rHand, -1],
+  ] as const) {
+    t.target.set(CYCLE.grip.x * left * sideSign, CYCLE.grip.y, CYCLE.grip.z);
+    g.localToWorld(t.target);
+    t.pole.copy(t.up).multiplyScalar(-1).addScaledVector(t.side, 0.5 * sideSign).addScaledVector(t.fwd, -0.3);
+    reach(arm, fore, hand, t.target, t.pole, rig.upperArm, rig.foreArm);
+  }
+}
+
 /** A vehicle body: the real model with its lights and shadow. */
 export function VehicleBody({ kind, paint, livery = 0 }: { kind: Kind; paint?: string; livery?: number }) {
   if (kind === "rickshaw") {
@@ -542,6 +731,15 @@ export function VehicleBody({ kind, paint, livery = 0 }: { kind: Kind; paint?: s
         <TrafficRickshaw />
         <Lights kind={kind} />
         <ContactShadow w={1.3} l={2.7} />
+      </group>
+    );
+  }
+  if (kind === "cycle") {
+    return (
+      <group>
+        <TrafficCycle />
+        <Lights kind={kind} />
+        <ContactShadow w={0.5} l={1.7} />
       </group>
     );
   }
@@ -557,7 +755,7 @@ export function VehicleBody({ kind, paint, livery = 0 }: { kind: Kind; paint?: s
   return <CarBody kind={kind} paint={paint} />;
 }
 
-function CarBody({ kind, paint }: { kind: Exclude<Kind, "rickshaw" | "bus">; paint?: string }) {
+function CarBody({ kind, paint }: { kind: Exclude<Kind, "rickshaw" | "bus" | "cycle">; paint?: string }) {
   const copy = useCopy(kind === "bike" ? "pulsar" : kind);
   const k = KINDS[kind];
   useLayoutEffect(() => {
@@ -606,6 +804,8 @@ export const FLEET: { kind: Kind; lane: 0 | 1; start: number; min: Tier; pace?: 
   { kind: "bike", lane: 1, start: 0.66, pace: 1.1, min: "high" },
   { kind: "cng", lane: 1, start: 0.79, min: "high" },
   { kind: "bus", lane: 1, start: 0.91, pace: 0.9, livery: 1, min: "high" },
+  // A food-delivery rider on his bicycle, a pink box on his back.
+  { kind: "cycle", lane: 0, start: 0.92, pace: 0.55, min: "mid" },
 ];
 export const KIND_SIZE = KINDS;
 
