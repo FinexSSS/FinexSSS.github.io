@@ -805,7 +805,8 @@ export const FLEET: { kind: Kind; lane: 0 | 1; start: number; min: Tier; pace?: 
   { kind: "cng", lane: 1, start: 0.79, min: "high" },
   { kind: "bus", lane: 1, start: 0.91, pace: 0.9, livery: 1, min: "high" },
   // A food-delivery rider on his bicycle, a pink box on his back.
-  { kind: "cycle", lane: 0, start: 0.92, pace: 0.55, min: "mid" },
+  // (On strong devices only: like the rickshaws', his pedalling is worked out every frame.)
+  { kind: "cycle", lane: 0, start: 0.92, pace: 0.55, min: "high" },
 ];
 export const KIND_SIZE = KINDS;
 

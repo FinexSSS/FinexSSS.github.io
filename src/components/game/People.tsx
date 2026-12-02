@@ -408,6 +408,10 @@ export class Person {
   /** Something done after each animation step while close (a scratch, holding a hand): bones
    * moved by hand on top of the clip. Close by, someone with one is animated every frame. */
   after: ((dt: number) => void) | null = null;
+  /** Someone who never moves (only fades): posed once when first seen, then left as they are, with
+   * nothing worked out for them again. */
+  frozen = false;
+  posed = false;
   /** What they wear (tupi, gamcha, orna): hidden once they are mostly faded. */
   worn: THREE.Object3D[] = [];
   /** Fade toward `fadeTo`, and out toward the edge of sight; draw them only while any of them shows. */
@@ -427,6 +431,17 @@ export class Person {
     const d = Math.hypot(this.root.position.x - rider.x, this.root.position.z - rider.z);
     const visible = this.fadeBy(dt, d);
     this.root.visible = visible;
+    if (this.frozen) {
+      const first = visible && !this.posed;
+      if (first) {
+        this.mixer.update(0);
+        this.after?.(0);
+        this.posed = true;
+      }
+      this.dirty = first;
+      this.root.matrixWorldAutoUpdate = first;
+      return;
+    }
     let animated = false;
     if (visible) {
       this.frame = (this.frame + 1) % 4;

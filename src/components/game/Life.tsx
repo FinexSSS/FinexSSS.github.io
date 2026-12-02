@@ -438,6 +438,7 @@ function stepDogs(s: DogState, dt: number, t: number) {
   for (const d of s.dogs) {
     const far = Math.hypot(rider.x - d.root.position.x, rider.z - d.root.position.z);
     d.root.visible = far < 55;
+    d.root.matrixWorldAutoUpdate = d.root.visible;
     if (d.root.visible) d.mixer.update(dt);
     PEOPLE_BODIES.push({ x: d.root.position.x, z: d.root.position.z, r: 0.3 });
   }
@@ -456,7 +457,7 @@ function Dogs({ tier }: { tier: Tier }) {
     // A tan street dog that chases rickshaws; a black one at the rubbish heap; a brown-and-white
     // one waiting by the khichuri bench for scraps.
     const dogs = [makeDog(gltf, "#b98a55")];
-    if (RANK[tier] >= 1) dogs.push(makeDog(gltf, "#2b2624"));
+    if (RANK[tier] >= 2) dogs.push(makeDog(gltf, "#2b2624"));
     if (RANK[tier] >= 2) dogs.push(makeDog(gltf, "#8a5a35"));
     const start = PARK_EDGE.at(PARK_EDGE.total * 0.12);
     dogs[0].root.position.set(start.x, 0, start.z);
@@ -611,6 +612,8 @@ function people(assets: Assets, tier: Tier, kids: Assets | null): Actor[] {
       left?.reach(v.t.clone().setX(v.t.x - 0.05), v.pole);
       right?.reach(v.t.clone().setX(v.t.x + 0.05), v.pole);
     };
+    // He does not move: posed once, nothing worked out for him after that.
+    man.frozen = true;
     actors.push({ people: [man], update: () => {} });
   }
 
@@ -703,7 +706,8 @@ function people(assets: Assets, tier: Tier, kids: Assets | null): Actor[] {
   }
 
   // A young couple strolling round the pond; in the rain, under one umbrella, which he holds.
-  {
+  // (On strong devices: everyone added here is more to animate on a phone.)
+  if (RANK[tier] >= 2) {
     const him = make(assets, pickOf("m08", "m15", "m17"));
     const her = make(assets, pickOf("f11", "f06"));
     him.play("walk", 0, 0.1);

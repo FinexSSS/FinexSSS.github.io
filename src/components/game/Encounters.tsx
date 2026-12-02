@@ -218,6 +218,7 @@ function step(run: Run, dt: number, t: number) {
     if (gone || run.t > 12) {
       for (const p of v.people) {
         p.root.visible = false;
+        p.root.matrixWorldAutoUpdate = false;
         p.fade = 1;
         p.fadeTo = 1;
         p.fadeU.value = 1;
@@ -273,6 +274,8 @@ function Visitors({ tier, kids }: { tier: Tier; kids: Assets | null }) {
     const person = (a: Assets, kind: Kind, w: Body, n: number) => {
       const p = new Person(a, w, looks(kind, w, n));
       p.root.visible = false;
+      // Out of sight until they come: three.js need not work out their bones' places.
+      p.root.matrixWorldAutoUpdate = false;
       g.add(p.root);
       return p;
     };
