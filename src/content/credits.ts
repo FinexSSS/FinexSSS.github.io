@@ -1,10 +1,12 @@
-/** The 3D models in the home page's street, with the credit their licences ask for. */
+/** The 3D models and recordings in the home page's street, with the credit their licences ask for. */
 export type Credit = { use: string; title: string; author: string; href: string; licence: string; licenceHref: string };
 
 const CC_BY = { licence: "CC BY 4.0", licenceHref: "https://creativecommons.org/licenses/by/4.0/" };
 const SF_STANDARD = { licence: "Sketchfab Standard", licenceHref: "https://sketchfab.com/licenses" };
 const MIT = { licence: "MIT", licenceHref: "https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md" };
 const CC0 = { licence: "CC0", licenceHref: "https://polyhaven.com/license" };
+const CC_BY_3 = { licence: "CC BY 3.0", licenceHref: "https://creativecommons.org/licenses/by/3.0/" };
+const PD_MARK = { licence: "Public Domain Mark", licenceHref: "https://creativecommons.org/publicdomain/mark/1.0/" };
 
 export const credits: Credit[] = [
   { use: "the people on the street", title: "Microsoft Rocketbox avatars and animations", author: "Microsoft", href: "https://github.com/microsoft/Microsoft-Rocketbox", ...MIT },
@@ -25,6 +27,8 @@ export const credits: Credit[] = [
   { use: "the motorbike", title: "pulsar 135 ls", author: "e-restrepo1114", href: "https://sketchfab.com/3d-models/pulsar-135-ls-36d04d99171e4d59b540c25d8650dbd5", ...CC_BY },
   { use: "the electric poles", title: "Electric Pole", author: "Khoa Nguyen", href: "https://sketchfab.com/3d-models/electric-pole-862dec14911845679e3dd0298efbeec3", ...CC_BY },
   { use: "the roof tanks", title: "Overhead Water tank", author: "Pixel_Monster", href: "https://sketchfab.com/3d-models/overhead-water-tank-1745c92e50b441c6bf6588e11cdba538", ...CC_BY },
+  { use: "the street's sound", title: "dhaka victoria park (bus stand, Brook Hall Road)", author: "WallyRe, radio aporee", href: "https://archive.org/details/aporee_59104_67827", ...PD_MARK },
+  { use: "voices at the busy shops", title: "walk along bangla bazar", author: "WallyRe, radio aporee", href: "https://archive.org/details/aporee_59106_67829", ...CC_BY_3 },
   {
     use: "the cha urn",
     title: "Vintage Copper Tea Boiler (Indian Style)",

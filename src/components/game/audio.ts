@@ -1,8 +1,10 @@
 /**
- * The street's sound, made in code (nothing to download; see sounds.ts), and placed in it: each
+ * The street's sound. Under everything, two real recordings of Dhaka (a bus stand by Bahadur Shah
+ * Park for the street, Bangla Bazar for the voices at the busy shops; see credits.ts), fetched only
+ * once the ride starts. Over them, sounds made in code (sounds.ts) and placed in the street: each
  * engine, horn, bell and voice comes from where it is, louder near, quieter far, to the left or
  * right as you turn (HRTF on computers), pitched up coming and down going, with the echo of the
- * buildings. Over it the city: a low roar, honking from every side, now and then a dog.
+ * buildings. If the recordings cannot be played, the street is made in code alone.
  */
 
 import { isPhone } from "./quality";
@@ -47,6 +49,66 @@ export function wakeAudio() {
   }
   void ctx.resume();
   prepareSounds();
+}
+
+/** The recordings: not asked for yet, coming, here (in `buffers` as rec-street and rec-crowd), or
+ * not playable here (then the street is made in code alone). */
+let recordings: "none" | "loading" | "ready" | "failed" = "none";
+
+/** Where each recording's loop starts and ends, in seconds (see seamless). */
+const loopPoints = new Map<AudioBuffer, [number, number]>();
+
+/**
+ * A recording made into a loop that never clicks, in place (no second copy in memory): after the
+ * encoder's silent first moments, its first two seconds become a fade from its last two (equal
+ * power), and it loops from there to just before those last two.
+ */
+function seamless(b: AudioBuffer) {
+  const skip = Math.round(b.sampleRate * 0.06);
+  const fade = Math.round(b.sampleRate * 2);
+  const len = b.length - skip * 2 - fade;
+  for (let ch = 0; ch < b.numberOfChannels; ch++) {
+    const x = b.getChannelData(ch);
+    for (let i = 0; i < fade; i++) {
+      const k = (i / fade) * (Math.PI / 2);
+      x[skip + i] = x[skip + i] * Math.sin(k) + x[skip + len + i] * Math.cos(k);
+    }
+  }
+  loopPoints.set(b, [skip / b.sampleRate, (skip + len) / b.sampleRate]);
+  return b;
+}
+
+/** A looping player for a recording, between its loop points, starting at `at` (0 to 1) of the way in. */
+function loopSource(c: AudioContext, b: AudioBuffer, at = 0) {
+  const src = c.createBufferSource();
+  src.buffer = b;
+  src.loop = true;
+  const [start, end] = loopPoints.get(b) ?? [0, b.duration];
+  src.loopStart = start;
+  src.loopEnd = end;
+  src.start(0, start + at * (end - start));
+  return src;
+}
+
+function loadRecordings() {
+  if (recordings !== "none" || !ctx) return;
+  recordings = "loading";
+  const c = ctx;
+  const get = (name: string) =>
+    fetch(`/sounds/${name}.aac`)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((data) => c.decodeAudioData(data))
+      .then((b) => buffers.set(`rec-${name}`, seamless(b)));
+  Promise.all([get("street"), get("crowd")]).then(
+    () => {
+      recordings = "ready";
+      // Under way already: bring the street in now.
+      if (cityOn) setCitySound(true);
+    },
+    () => {
+      recordings = "failed";
+    },
+  );
 }
 
 /** Every sound the street uses, made in quiet moments, one at a time (once). */
@@ -416,7 +478,7 @@ function chainBuffer(c: BaseAudioContext) {
   return b;
 }
 
-type LoopName = "rain" | "city" | "roar" | "chain" | "road" | "murmur";
+type LoopName = "rain" | "city" | "roar" | "chain" | "road" | "murmur" | "street";
 const loops: Partial<Record<LoopName, GainNode>> = {};
 const sources: Partial<Record<LoopName, AudioBufferSourceNode>> = {};
 let murmurPan: PannerNode | null = null;
@@ -460,12 +522,16 @@ export function setChain(speed: number) {
 export function setMurmurAt(x: number, z: number, level: number) {
   if (!ctx || !mix || !send) return;
   if (!loops.murmur) {
-    // Four seconds of voices take a moment to make: wait until they have been, in a quiet moment.
-    const babble = buffers.get("babble");
-    if (!babble) return;
-    const src = ctx.createBufferSource();
-    src.buffer = babble;
-    src.loop = true;
+    // Real voices from Bangla Bazar; or, where the recording cannot play, voices made in code (four
+    // seconds of them take a moment to make: wait until they have been, in a quiet moment).
+    const voices = recordings === "ready" ? buffers.get("rec-crowd") : recordings === "failed" ? buffers.get("babble") : undefined;
+    if (!voices) return;
+    const src = loopPoints.has(voices) ? loopSource(ctx, voices, Math.random()) : ctx.createBufferSource();
+    if (!loopPoints.has(voices)) {
+      src.buffer = voices;
+      src.loop = true;
+      src.start();
+    }
     const g = ctx.createGain();
     g.gain.value = 0;
     murmurPan = panner(ctx, 4);
@@ -474,12 +540,12 @@ export function setMurmurAt(x: number, z: number, level: number) {
     src.connect(g).connect(murmurPan);
     murmurPan.connect(mix);
     murmurPan.connect(e).connect(send);
-    src.start();
     loops.murmur = g;
     sources.murmur = src;
   }
-  if (murmurPan) setPos(murmurPan, x, 1.5, z, ctx.currentTime);
-  loops.murmur.gain.setTargetAtTime(Math.min(1, level) * 0.55, ctx.currentTime, 0.5);
+  // Fading out, the voices stay where they were.
+  if (murmurPan && level > 0) setPos(murmurPan, x, 1.5, z, ctx.currentTime);
+  loops.murmur.gain.setTargetAtTime(Math.min(1, level) * (recordings === "ready" ? CROWD_LEVEL : 0.55), ctx.currentTime, 0.5);
 }
 
 /** Rain on the street: hiss with a little low patter. */
@@ -503,16 +569,42 @@ function around(near: number, far: number) {
   return { x: ear.x + Math.cos(a) * r, z: ear.z + Math.sin(a) * r };
 }
 
-/** The city all round: a low roar, and honking from every side (Dhaka never stops honking), a
- * rickshaw's bell, now and then a dog. */
+/** How loud the recordings play (they are levelled to about -18 dBFS). */
+const STREET_LEVEL = 0.28;
+const CROWD_LEVEL = 0.45;
+let cityOn = false;
+/** How close to the road the listener is (1 on it, less in the park), as set by the scene. */
+let nearRoad = 1;
+
+/** The street recording, louder on the road than in the park. A few times a second. */
+export function setStreetNear(k: number) {
+  nearRoad = Math.max(0, Math.min(1, k));
+  if (ctx && loops.street && cityOn) loops.street.gain.setTargetAtTime(STREET_LEVEL * (0.55 + 0.45 * nearRoad), ctx.currentTime, 0.8);
+}
+
+/** The city all round: a real Dhaka street, and, made here, a low rumble, honking from every side
+ * (Dhaka never stops honking), a rickshaw's bell, now and then a dog. */
 export function setCitySound(on: boolean) {
-  loop("city", on, 0.07, (c, src) => {
+  cityOn = on;
+  if (on) loadRecordings();
+  const real = recordings === "ready" && buffers.get("rec-street");
+  if (real && ctx && mix && !loops.street) {
+    // Not always from the same moment of the recording.
+    const src = loopSource(ctx, real, Math.random());
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    src.connect(g).connect(mix);
+    loops.street = g;
+    sources.street = src;
+  }
+  if (loops.street && ctx) loops.street.gain.setTargetAtTime(on ? STREET_LEVEL * (0.55 + 0.45 * nearRoad) : 0, ctx.currentTime, 1.2);
+  loop("city", on, real ? 0.035 : 0.07, (c, src) => {
     const f = c.createBiquadFilter();
     f.type = "lowpass";
     f.frequency.value = 200;
     return src.connect(f);
   }, brownBuffer);
-  loop("roar", on, 0.018, (c, src) => {
+  loop("roar", on && !real, 0.018, (c, src) => {
     const f = c.createBiquadFilter();
     f.type = "bandpass";
     f.frequency.value = 520;
@@ -528,7 +620,7 @@ export function setCitySound(on: boolean) {
     const p = around(45, 140);
     if (Math.random() < 0.22) bellAt(p.x, p.z);
     else hornAt(honks[Math.floor(Math.random() * honks.length)], p.x, p.z, 0.8);
-    distant = setTimeout(next, 900 + Math.random() * 3200);
+    distant = setTimeout(next, recordings === "ready" ? 2500 + Math.random() * 6000 : 900 + Math.random() * 3200);
   };
   distant = setTimeout(next, 1500);
   const dog = () => {
@@ -541,6 +633,7 @@ export function setCitySound(on: boolean) {
 
 /** Leaving the street: every sound stops at once and audio pauses until the next ride. */
 export function stopAll() {
+  cityOn = false;
   for (const t of [distant, dogs]) if (t) clearTimeout(t);
   distant = null;
   dogs = null;
@@ -573,5 +666,6 @@ export function audioState() {
     engines: Object.fromEntries(Object.entries(pools).map(([k, pool]) => [k, (pool ?? []).filter((v) => v.id !== null).length])),
     distant: distant !== null,
     buffers: buffers.size,
+    recordings,
   };
 }

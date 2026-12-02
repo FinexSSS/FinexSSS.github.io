@@ -147,7 +147,7 @@ export default function Work() {
         <h2 className="font-display text-2xl font-semibold tracking-tight">Credits</h2>
         <p className="mt-2 max-w-2xl text-muted">
           The street uses
-          these 3D models from Sketchfab, made smaller for the web. Everything else in it is drawn in code.
+          these 3D models, made smaller for the web, and two recordings of Dhaka&apos;s streets (shortened and looped). Everything else in it is drawn in code.
         </p>
         <ul className="mt-6 divide-y divide-border border-y border-border text-sm">
           {credits.map((c) => (

@@ -7,7 +7,7 @@ import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
-import { bellAt, clinkAt, type EngineKind, type Heard, type HornKind, hornAt, setChain, setListener, setMurmurAt, setVehicles, thud } from "./audio";
+import { bellAt, clinkAt, type EngineKind, type Heard, type HornKind, hornAt, setChain, setListener, setMurmurAt, setStreetNear, setVehicles, thud } from "./audio";
 import { Crew, type CrewKind } from "./Crew";
 import { FirstModelsLoaded, FLEET, KIND_SIZE, moonlitReflections, NightReflections, PolesAndWires, VehicleBody } from "./Models";
 import { TripDirector, type TripEvents } from "./Passenger";
@@ -670,6 +670,9 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
         }
       }
       if (at) setMurmurAt(at.x + Math.sin(at.facing) * (at.d / 2 + 2), at.z + Math.cos(at.facing) * (at.d / 2 + 2), busy);
+      else setMurmurAt(0, 0, 0);
+      // The street's own sound: full on the road and by the shops, softer deep in the park.
+      setStreetNear(1 - Math.max(0, -roadOffset(rider.x, rider.z) - RING.width / 2) / 20);
       // At the tea stall, someone is always stirring a glass of cha.
       if (at?.kind === "stall" && busy > 0.2 && Math.random() < 0.02) clinkAt(at.x + 1.5, at.z + Math.cos(at.facing) * (at.d / 2 + 1.2));
     }
