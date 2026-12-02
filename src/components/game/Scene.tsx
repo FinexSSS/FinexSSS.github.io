@@ -382,7 +382,7 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
   const sim = useRef(fleet.map((v) => ({ u: v.start, pace: 1, honked: -99 })));
   // Every vehicle's engine, gathered and passed to the sound a few times a second.
   const engines = useRef({ frame: 0 });
-  useFrame(({ clock }, rawDt) => {
+  useFrame(({ clock, camera }, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
     const t = clock.elapsedTime;
     const s = sim.current;
@@ -449,7 +449,7 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
       g.position.set(px, 0, pz);
       g.rotation.y = heading;
       const crew = crews.current[i];
-      if (crew) crew.visible = Math.hypot(dx, dz) < (isPhone() ? 42 : 65);
+      if (crew) crew.visible = Math.hypot(camera.position.x - px, camera.position.z - pz) < (isPhone() ? 42 : 65);
       const n = Math.max(1, Math.round(size.l / size.w));
       for (let j = 0; j < n; j++) {
         const at = ((j + 0.5) / n - 0.5) * (size.l - size.w * 0.6);

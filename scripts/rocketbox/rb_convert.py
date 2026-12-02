@@ -66,7 +66,7 @@ try:
             data = base64.b64decode(js(f"convertAvatar({json.dumps(a)}, {json.dumps(a + '.fbx')})"))
             open(f"{OUT}/{a}.glb", "wb").write(data)
             print(a, len(data) // 1024, "KB", flush=True)
-        for sex, avatar, names in [] if sys.argv[1] == "avatars" else [("m", "Male_Adult_15", ["walk", "idle", "wave", "sit", "phone", "umbrella", "drink", "talk", "work", "worktable"]), ("f", "Female_Adult_06", ["walk", "idle", "wave", "sit", "umbrella"])]:
+        for sex, avatar, names in [] if sys.argv[1] == "avatars" else [("m", "Male_Adult_15", ["walk", "idle", "wave", "sit", "phone", "umbrella", "drink", "talk", "work", "worktable", "clap", "deny", "sad", "crouch", "laugh"]), ("f", "Female_Adult_06", ["walk", "idle", "wave", "sit", "umbrella", "clap", "angry", "talk", "cry", "laugh"])]:
             anims = [[nm, f"/rb/anims/{sex}_{nm}.fbx"] for nm in names]
             r = js(f"convertAnims({json.dumps(avatar)}, {json.dumps(avatar + '.fbx')}, {json.dumps(anims)})")
             data = base64.b64decode(r["glb"])

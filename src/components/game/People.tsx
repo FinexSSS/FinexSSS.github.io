@@ -54,6 +54,7 @@ export function useAssets(): Assets {
     who.forEach((w, i) => {
       bodies[w] = loaded[i];
       singlePass(loaded[i].scene);
+      markBody(loaded[i].scene);
     });
     // The clips also move a "footsteps" helper the bodies do not have; three.js warns about every
     // such track, for every person, so it goes.
@@ -126,7 +127,14 @@ function sameBinding(a: THREE.Skeleton, b: THREE.Skeleton) {
  * How someone looks: skin browned to a Bangladeshi tone, clothes recoloured (or left as they are),
  * and maybe a tupi, a gamcha over the shoulder, or an orna.
  */
-export type Look = { skin: THREE.Color; cloth: THREE.Color | null; tupi: boolean; gamcha: string | null; orna: string | null };
+export type Look = { skin: THREE.Color; cloth: THREE.Color | null; tupi: boolean; gamcha: string | null; orna: string | null; lungi: THREE.Color | null };
+
+/**
+ * How someone dresses: on the street, as anyone; at work (shopkeepers, vendors, pullers) and at the
+ * wheel of a CNG, bus or lorry, mostly in a checked lungi with a vest or an old shirt, a gamcha
+ * over the shoulder; at the wheel of a car, in a pressed shirt and trousers.
+ */
+export type Dress = "street" | "worker" | "driver" | "chauffeur";
 
 /** How much each body's skin is darkened (the Rocketbox faces are mostly pale). */
 const SKIN: Record<string, [number, number, number]> = {
@@ -145,25 +153,68 @@ const SKIN: Record<string, [number, number, number]> = {
 const MEN = ["#f2efe6", "#e8dcc0", "#a9c4e8", "#9aa0a6", "#7a2430", "#6b6b3a", "#2c3e66", "#f2efe6"];
 const WOMEN = ["#e05a8a", "#8a1e3c", "#2aa198", "#e8b923", "#3f8f4a", "#7b4fa0", "#e07a2e", "#c2185b"];
 const GAMCHA = ["#c62828", "#2e7d32", "#1565c0"];
+/** Lungis: checked cotton in blues, greens, maroons and browns. */
+const LUNGI = ["#1f3f7a", "#2c5e3a", "#6b1f2a", "#4a3b2a", "#1d4f5c", "#3b2f6b", "#5a5a2a"];
+/** What men in lungis wear above: a white vest, or a faded shirt. */
+const VEST = ["#ece8dc", "#e8e2d2", "#d9d4c4"];
+const OLD_SHIRT = ["#8a8f96", "#a8b4c4", "#7a6a55", "#5b6b7a", "#b8a888", "#6e7f5e"];
+const CHAUFFEUR = ["#f2f2f0", "#dfe8f2", "#cfd8e4"];
 
 /** A look for the `n`th person of body `who`: varied, but the same every visit. */
-export function lookFor(who: Who, n: number): Look {
-  const rand = seeded(who.charCodeAt(1) * 31 + who.charCodeAt(2) * 7 + n * 101);
+export function lookFor(who: Who, n: number, dress: Dress = "street"): Look {
+  const rand = seeded(who.charCodeAt(1) * 31 + who.charCodeAt(2) * 7 + n * 101 + dress.length * 977);
   const male = who[0] === "m";
   const [r, g, b] = SKIN[who] ?? [0.85, 0.74, 0.64];
-  // The first of each keeps the clothes it came in; the rest get local colours.
-  const palette = male ? MEN : WOMEN;
+  // Everyone a shade of their own: the same body twice is not the same man.
+  const shade = 0.88 + rand() * 0.16;
+  const pickOf = (list: string[]) => new THREE.Color(list[Math.floor(rand() * list.length)]);
   // A burqa stays the colour it is.
   const burqa = who === "f10" || who === "f16";
-  const cloth = burqa || (n === 0 && rand() < 0.6) ? null : new THREE.Color(palette[Math.floor(rand() * palette.length)]);
+  const lungiChance = !male ? 0 : dress === "driver" ? 0.75 : dress === "worker" ? 0.6 : dress === "street" ? 0.2 : 0;
+  const lungi = rand() < lungiChance ? pickOf(LUNGI) : null;
+  let cloth: THREE.Color | null;
+  if (burqa) cloth = null;
+  else if (dress === "chauffeur") cloth = pickOf(CHAUFFEUR);
+  else if (lungi) cloth = rand() < 0.45 ? pickOf(VEST) : pickOf(OLD_SHIRT);
+  // The first of each keeps the clothes it came in; the rest get local colours.
+  else cloth = n === 0 && dress === "street" && rand() < 0.6 ? null : pickOf(male ? MEN : WOMEN);
+  const working = dress === "worker" || dress === "driver";
   return {
-    skin: new THREE.Color(r, g, b),
+    skin: new THREE.Color(r * shade, g * shade, b * shade),
     cloth,
-    tupi: male && who !== "m15" && rand() < 0.3,
-    gamcha: male && rand() < 0.35 ? GAMCHA[Math.floor(rand() * GAMCHA.length)] : null,
+    tupi: male && who !== "m15" && dress !== "chauffeur" && rand() < (working ? 0.35 : 0.25),
+    gamcha: male && dress !== "chauffeur" && rand() < (working ? 0.55 : 0.3) ? GAMCHA[Math.floor(rand() * GAMCHA.length)] : null,
     // Women not in hijab often wear an orna over the kameez.
     orna: !male && who !== "f06" && cloth ? `#${cloth.clone().offsetHSL(0.06, 0, 0.12).getHexString()}` : null,
+    lungi,
   };
+}
+
+/**
+ * Where on the body each vertex is, in its rest pose, as a fraction of the body's height (feet at
+ * 0): `aBind`, so the clothes shader can tell a lungi's place (below the waist) from a shirt's.
+ * Done once per body; every copy shares the geometry.
+ */
+export function markBody(body: THREE.Object3D) {
+  const meshes: THREE.SkinnedMesh[] = [];
+  body.traverse((o) => {
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh);
+  });
+  if (!meshes.length || meshes.every((m) => m.geometry.attributes.aBind)) return;
+  const box = new THREE.Box3();
+  for (const m of meshes) {
+    m.geometry.computeBoundingBox();
+    if (m.geometry.boundingBox) box.union(m.geometry.boundingBox);
+  }
+  const h = box.max.y - box.min.y || 1;
+  const cx = (box.min.x + box.max.x) / 2;
+  const cz = (box.min.z + box.max.z) / 2;
+  for (const m of meshes) {
+    const pos = m.geometry.attributes.position;
+    const out = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) out.set([(pos.getX(i) - cx) / h, (pos.getY(i) - box.min.y) / h, (pos.getZ(i) - cz) / h], i * 3);
+    m.geometry.setAttribute("aBind", new THREE.BufferAttribute(out, 3));
+  }
 }
 
 /**
@@ -206,12 +257,17 @@ export function dressed(m: THREE.Material, look: Look, fade = { value: 1 }) {
     uSkin: { value: look.skin },
     uCloth: { value: look.cloth ?? new THREE.Color(1, 1, 1) },
     uClothMix: { value: look.cloth && /body/i.test(m.name) ? 0.82 : 0 },
+    uLungi: { value: look.lungi ?? new THREE.Color(0, 0, 0) },
+    uLungiOn: { value: look.lungi && /body/i.test(m.name) ? 1 : 0 },
     uFade: fade,
   };
   c.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec3 aBind;\nvarying vec3 vBind;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBind = aBind;");
     shader.fragmentShader = withDissolve(shader.fragmentShader)
-      .replace("#include <common>", "#include <common>\nuniform vec3 uSkin;\nuniform vec3 uCloth;\nuniform float uClothMix;")
+      .replace("#include <common>", "#include <common>\nuniform vec3 uSkin;\nuniform vec3 uCloth;\nuniform float uClothMix;\nuniform vec3 uLungi;\nuniform float uLungiOn;\nvarying vec3 vBind;")
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
@@ -223,6 +279,13 @@ export function dressed(m: THREE.Material, look: Look, fade = { value: 1 }) {
           float skin = step(cc.b, cc.g) * step(cc.g, cc.r) * smoothstep(0.1, 0.22, sat) * (1.0 - smoothstep(0.62, 0.8, sat)) * smoothstep(0.04, 0.12, mx);
           float lum = dot(cc, vec3(0.299, 0.587, 0.114));
           vec3 cloth = mix(cc, lum * uCloth * 1.9, uClothMix);
+          // A lungi from the waist down: checked, lines running round and down, in its own colour.
+          if (uLungiOn > 0.5 && vBind.y < 0.55) {
+            float ring = fract(atan(vBind.x, vBind.z) * 3.2);
+            float down = fract(vBind.y * 15.0);
+            float lines = max(step(0.84, ring), step(0.84, down)) * 0.5 + step(0.5, fract(vBind.y * 3.75)) * 0.12;
+            cloth = mix(uLungi, vec3(0.92, 0.9, 0.84), lines) * (0.35 + lum * 1.3);
+          }
           diffuseColor.rgb = mix(cloth, cc * uSkin, skin);
         }`,
       );
@@ -469,11 +532,12 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
   const cups: Cup[] = [];
   // Everyone gets their own look, so the same body seen twice is dressed differently.
   const seen = new Map<Who, number>();
-  const make = (w: Who) => {
+  const make = (w: Who, dress: Dress = "street") => {
     const n = seen.get(w) ?? 0;
     seen.set(w, n + 1);
-    return new Person(assets, w, lookFor(w, n));
+    return new Person(assets, w, lookFor(w, n, dress));
   };
+  const dressOf = (role: Role): Dress => (role === "worker" || role === "puller" ? "worker" : "street");
   STREET.length = 0;
   const register = (person: Person, role: Role) => {
     const pos = person.root.position;
@@ -492,7 +556,7 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
   const at = (kind: PlaceKind, spot: Spot, w: Who, clip: Clip, y = 0, role = roleOf(clip)) => {
     const place = PLACES.find((q) => q.kind === kind);
     if (!place) return null;
-    const person = make(w);
+    const person = make(w, dressOf(role));
     const c = Math.cos(place.facing);
     const sn = Math.sin(place.facing);
     const lz = place.d / 2 + spot.z;
@@ -509,7 +573,7 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
 
   /** Someone at a spot in the street's own coordinates, turned `heading`, raised `y` (a seat). */
   const atWorld = (x: number, z: number, heading: number, w: Who, clip: Clip, y = 0, role = roleOf(clip)) => {
-    const person = make(w);
+    const person = make(w, dressOf(role));
     person.root.position.set(x, y, z);
     person.root.rotation.y = heading;
     person.play(clip, 0, rand());

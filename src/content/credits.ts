@@ -9,7 +9,7 @@ const CC_BY_3 = { licence: "CC BY 3.0", licenceHref: "https://creativecommons.or
 const PD_MARK = { licence: "Public Domain Mark", licenceHref: "https://creativecommons.org/publicdomain/mark/1.0/" };
 
 export const credits: Credit[] = [
-  { use: "the people on the street", title: "Microsoft Rocketbox avatars and animations", author: "Microsoft", href: "https://github.com/microsoft/Microsoft-Rocketbox", ...MIT },
+  { use: "the people and children on the street", title: "Microsoft Rocketbox avatars and animations", author: "Microsoft", href: "https://github.com/microsoft/Microsoft-Rocketbox", ...MIT },
   { use: "roads, walls, shutters, chairs, pots, tyres, night sky", title: "Poly Haven textures, models and HDRI", author: "Poly Haven", href: "https://polyhaven.com", ...CC0 },
   { use: "the rickshaw", title: "Rickshaw", author: "asrafullislamsiam", href: "https://sketchfab.com/3d-models/rickshaw-e9f24ba4a27a4072a6372ed9dc37dbba", ...CC_BY },
   { use: "the rickshaw puller", title: "opurbo", author: "Md tahin khan", href: "https://sketchfab.com/3d-models/opurbo-5ba59561bb7c435dbd83c75bb67e6013", ...CC_BY },
@@ -27,6 +27,7 @@ export const credits: Credit[] = [
   { use: "the motorbike", title: "pulsar 135 ls", author: "e-restrepo1114", href: "https://sketchfab.com/3d-models/pulsar-135-ls-36d04d99171e4d59b540c25d8650dbd5", ...CC_BY },
   { use: "the electric poles", title: "Electric Pole", author: "Khoa Nguyen", href: "https://sketchfab.com/3d-models/electric-pole-862dec14911845679e3dd0298efbeec3", ...CC_BY },
   { use: "the roof tanks", title: "Overhead Water tank", author: "Pixel_Monster", href: "https://sketchfab.com/3d-models/overhead-water-tank-1745c92e50b441c6bf6588e11cdba538", ...CC_BY },
+  { use: "the street dogs", title: "Animal Pack Vol.2 (Dog)", author: "Quaternius", href: "https://opengameart.org/content/animated-animales-low-poly", licence: "CC0", licenceHref: "https://creativecommons.org/publicdomain/zero/1.0/" },
   { use: "the street's sound", title: "dhaka victoria park (bus stand, Brook Hall Road)", author: "WallyRe, radio aporee", href: "https://archive.org/details/aporee_59104_67827", ...PD_MARK },
   { use: "voices at the busy shops", title: "walk along bangla bazar", author: "WallyRe, radio aporee", href: "https://archive.org/details/aporee_59106_67829", ...CC_BY_3 },
   {

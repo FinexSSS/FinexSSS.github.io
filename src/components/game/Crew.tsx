@@ -14,7 +14,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 
 import { aim, reach } from "./Models";
 import { isPhone } from "./quality";
-import { ACCESSORY, type Assets, accessorise, cast, dressed, type Look, lookFor, useAssets, type Who } from "./People";
+import { ACCESSORY, type Assets, accessorise, cast, type Dress, dressed, type Look, lookFor, useAssets, type Who } from "./People";
 import { seeded } from "./textures";
 
 type V3 = [number, number, number];
@@ -122,6 +122,8 @@ function bakeGeometry(mesh: THREE.SkinnedMesh) {
   out.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   if (nor) out.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
   if (g.attributes.uv) out.setAttribute("uv", g.attributes.uv);
+  // Where each point is on the body at rest (for the lungi), unchanged by the pose.
+  if (g.attributes.aBind) out.setAttribute("aBind", g.attributes.aBind);
   if (g.index) out.setIndex(g.index);
   for (const grp of g.groups) out.addGroup(grp.start, grp.count, grp.materialIndex);
   out.computeBoundingSphere();
@@ -274,14 +276,17 @@ export function Crew({ kind, seed }: { kind: CrewKind; seed: number }) {
     const pick = (list: readonly Who[]) => list[Math.floor(rand() * list.length)] ?? all[0];
     const seats = SEATS[kind];
     const driver = pick(men);
-    g.add(bake(assets, driver, seats.driver, lookFor(driver, 11 + seed), seed));
+    // CNG, bus and lorry drivers mostly in lungis; car drivers in pressed shirts.
+    const dress: Dress = kind === "corolla" || kind === "hiace" ? "chauffeur" : kind === "bike" ? "street" : "driver";
+    g.add(bake(assets, driver, seats.driver, lookFor(driver, 11 + seed, dress), seed));
     for (const seat of seats.others) {
       // On a phone only the driver (and a bus's helper) ride: each person is more to draw.
       if (rand() > seat.chance || (isPhone() && kind !== "bus")) continue;
       const who = pick(seat.women ? all : men);
       // A woman pillion rides side-saddle; a man astride, behind the rider.
       const pose: Pose = kind === "bike" && who[0] === "m" ? { at: [0, 0.38, -0.55], feet: [[0.2, 0.42, -0.4], [-0.2, 0.42, -0.4]] } : seat;
-      g.add(bake(assets, who, pose, lookFor(who, 17 + seed * 3), seed + 1));
+      // A lorry's or a bus's helper dresses like the driver.
+      g.add(bake(assets, who, pose, lookFor(who, 17 + seed * 3, kind === "lorry" || kind === "bus" ? "driver" : "street"), seed + 1));
     }
     return g;
   }, [assets, kind, seed]);

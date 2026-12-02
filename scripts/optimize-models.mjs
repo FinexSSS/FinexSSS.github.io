@@ -67,9 +67,14 @@ const MODELS = {
   "person-f10": { path: "rocketbox/glb/Female_Adult_10.glb", height: 1.6, ratio: 1, tex: 512, bumps: false, skinned: true },
   "person-f16": { path: "rocketbox/glb/Female_Adult_16.glb", height: 1.6, ratio: 1, tex: 512, bumps: false, skinned: true },
   "person-m08": { path: "rocketbox/glb/Male_Adult_08.glb", height: 1.72, ratio: 1, tex: 512, bumps: false, skinned: true },
-  // Their animations, shared by everyone of the same build; long idles trimmed to 12 s.
-  "anims-m": { path: "rocketbox/glb/anims-m.glb", animOnly: true, trim: 12 },
-  "anims-f": { path: "rocketbox/glb/anims-f.glb", animOnly: true, trim: 12 },
+  // Children: a boy of about seven and a girl of about eight.
+  "person-cm01": { path: "rocketbox/glb/Male_Child_01.glb", height: 1.22, ratio: 1, tex: 512, bumps: false, skinned: true },
+  "person-cf01": { path: "rocketbox/glb/Female_Child_01.glb", height: 1.26, ratio: 1, tex: 512, bumps: false, skinned: true },
+  // A street dog (Quaternius, CC0), with its walk and idle; coloured in the game.
+  dog: { path: "Dog.glb", size: 0.95, turn: -1, ratio: 1, tex: 64, bumps: false, skinned: true },
+  // Their animations, shared by everyone of the same build (children too); long ones trimmed to 10 s.
+  "anims-m": { path: "rocketbox/glb/anims-m.glb", animOnly: true, trim: 10 },
+  "anims-f": { path: "rocketbox/glb/anims-f.glb", animOnly: true, trim: 10 },
   cng: { src: "cng", size: 2.65, turn: -1, ratio: 0.12, error: 0.015, tex: 256, bumps: false },
   corolla: { src: "2014_toyota_corolla_e180_eu_with_interior", size: 4.6, ratio: 0.35, tex: 256, bumps: false, drop: /steering|dashboard|fabric/i },
   hiace: { src: "2005_toyota_hiace", size: 4.7, turn: -1, ratio: 1, tex: 256, bumps: false, skinned: true },

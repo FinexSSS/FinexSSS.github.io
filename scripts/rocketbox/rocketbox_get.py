@@ -27,7 +27,19 @@ ANIMS = {
     "f_wave": "all_animations_max_motextr_static/f_wave_01.max.fbx",
     "f_sit": "all_animations_max_motextr_static/f_sit_chair_idle_neutral_01.max.fbx",
     "f_umbrella": "all_animations_max_motextr_static/f_umbrella_idle_01.max.fbx",
+    "m_clap": "all_animations_max_motextr_static/m_claphands_01.max.fbx",
+    "m_deny": "all_animations_max_motextr_static/m_gestic_listen_deny_01.max.fbx",
+    "m_sad": "all_animations_max_motextr_static/m_gestic_talk_sad_01.max.fbx",
+    "m_crouch": "all_animations_max_motextr_static/m_crouch_idle.max.fbx",
+    "m_laugh": "all_animations_max_motextr_static/m_gestic_laugh_low.max.fbx",
+    "f_clap": "all_animations_max_motextr_static/f_claphands_01.max.fbx",
+    "f_angry": "all_animations_max_motextr_static/f_gestic_talk_angry_01.max.fbx",
+    "f_talk": "all_animations_max_motextr_static/f_gestic_talk_neutral_01.max.fbx",
+    "f_cry": "all_animations_max_motextr_static/f_idle_touch_face_01.max.fbx",
+    "f_laugh": "all_animations_max_motextr_static/f_gestic_laugh_low.max.fbx",
 }
+# Children: a boy and a girl.
+KIDS = ["Male_Child_01", "Female_Child_01"]
 
 
 def fetch(path, dest):
@@ -46,6 +58,14 @@ for a in PICK:
     for e in tree:
         p = e["path"]
         if e["type"] != "blob" or not p.startswith(f"Assets/Avatars/Adults/{a}/"):
+            continue
+        if p.endswith(f"{a}.fbx") or ("Textures/" in p and "_color" in p):
+            total += fetch(p, f"{OUT}/{a}/{p.rsplit('/', 1)[1]}")
+    print("avatar", a, flush=True)
+for a in KIDS:
+    for e in tree:
+        p = e["path"]
+        if e["type"] != "blob" or not p.startswith(f"Assets/Avatars/Children/{a}/"):
             continue
         if p.endswith(f"{a}.fbx") or ("Textures/" in p and "_color" in p):
             total += fetch(p, f"{OUT}/{a}/{p.rsplit('/', 1)[1]}")
