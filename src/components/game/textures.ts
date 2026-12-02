@@ -27,6 +27,9 @@ export async function prepareFonts() {
   }
 }
 
+/** The font families signs are drawn in (read by prepareFonts). */
+export const fontFamilies = () => families;
+
 function canvas(w: number, h: number) {
   const c = document.createElement("canvas");
   c.width = w;

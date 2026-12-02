@@ -73,9 +73,9 @@ const SEATS: Record<CrewKind, { driver: Pose; others: Seat[] }> = {
     others: [{ at: [0.12, 0.36, -0.62], yaw: Math.PI / 2, chance: 0.5, women: true }],
   },
   bus: {
-    driver: { at: [-0.72, 0.62, 3.85], hands: [[-0.5, 1.55, 4.3], [-0.94, 1.55, 4.3]], feet: [[-0.62, 0.85, 4.5], [-0.82, 0.85, 4.5]], elbows: 0.6 },
-    // The helper on the step of the front door, facing out, one hand on the rail, calling the stops.
-    others: [{ at: [1.05, 0.28, 3.05], yaw: Math.PI / 2 - 0.5, clip: "idle", t: 0.3, hands: [[1.16, 2.05, 3.32], [0, 0, 0]], oneHand: 0, elbows: 0.3, chance: 1 }],
+    driver: { at: [-0.72, 0.8, 3.95], hands: [[-0.52, 1.66, 4.24], [-0.92, 1.66, 4.24]], feet: [[-0.62, 1.0, 4.55], [-0.82, 1.0, 4.55]], lean: 0.08, elbows: 0.6 },
+    // The helper on the step of the front door, leaning out, one hand on the rail, calling the stops.
+    others: [{ at: [1.38, 0.3, 2.75], yaw: Math.PI / 2 - 0.5, clip: "idle", t: 0.3, hands: [[0, 0, 0], [1.28, 2.15, 3.12]], oneHand: 1, elbows: 0.3, chance: 1 }],
   },
 };
 

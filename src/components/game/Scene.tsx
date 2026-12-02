@@ -325,11 +325,17 @@ const HORN: Record<(typeof FLEET)[number]["kind"], "cng" | "car" | "truck"> = {
   lorry: "truck",
   truck: "truck",
   rickshaw: "cng",
+  bus: "truck",
+  bike: "car",
 };
+
+/** How far from the middle of the road each kind keeps: rickshaws by the kerb, motorbikes squeezing
+ * past on the inside, everything else in the lane. */
+const KEEP: Partial<Record<(typeof FLEET)[number]["kind"], number>> = { rickshaw: 1.6, bike: 0.45 };
 
 const MIRROR: [number, number, number] = [-1, 1, 1];
 /** Vehicles with someone at the wheel (a rickshaw's puller is part of it; the TATA's cab is opaque). */
-const CREWED: Partial<Record<(typeof FLEET)[number]["kind"], true>> = { cng: true, corolla: true, hiace: true, lorry: true };
+const CREWED: Partial<Record<(typeof FLEET)[number]["kind"], true>> = { cng: true, corolla: true, hiace: true, lorry: true, bus: true, bike: true };
 
 /** A green CNG drawn from boxes, shown until the real models arrive. */
 function BoxCng() {
@@ -371,12 +377,14 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
       const lane = LANES[v.lane];
       const dir = lane.offset > 0 ? -1 : 1;
       const size = KIND_SIZE[v.kind];
-      // Room to the next vehicle ahead in this lane.
+      // Room to the next vehicle ahead in this lane: only those in its way count (rickshaws keep to
+      // the kerb and motor traffic passes them; motorbikes squeeze past cars, but not lorries).
       let gap = Infinity;
-      // Rickshaws keep to the kerb and motor traffic passes them, so each only follows its own kind.
-      const slow = v.kind === "rickshaw";
+      const keep = KEEP[v.kind] ?? 1;
       fleet.forEach((w, j) => {
-        if (j === i || w.lane !== v.lane || (w.kind === "rickshaw") !== slow) return;
+        if (j === i || w.lane !== v.lane) return;
+        const apart = Math.abs((KEEP[w.kind] ?? 1) - keep) * Math.abs(lane.offset);
+        if (apart > (size.w + KIND_SIZE[w.kind].w) / 2 - 0.1) return;
         const du = (((dir * (s[j].u - s[i].u)) % 1) + 1) % 1;
         gap = Math.min(gap, du * total - (size.l + KIND_SIZE[w.kind].l) / 2);
       });
@@ -388,7 +396,7 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
       const z = a.z + (b.z - a.z) * k;
       const heading = Math.atan2(b.x - a.x, b.z - a.z) + (dir < 0 ? Math.PI : 0);
       // Keep to a lane: step sideways from the middle of the road.
-      const offset = slow ? lane.offset * 1.6 : lane.offset;
+      const offset = lane.offset * keep;
       const px = x + Math.cos(heading) * offset * dir;
       const pz = z - Math.sin(heading) * offset * dir;
       // Is the rickshaw in the way?
@@ -396,7 +404,7 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
       const dz = rider.z - pz;
       const along = dx * Math.sin(heading) + dz * Math.cos(heading);
       const across = dx * Math.cos(heading) - dz * Math.sin(heading);
-      const riderGap = along > 0 && Math.abs(across) < 2.3 ? along - size.l / 2 - 1.5 : Infinity;
+      const riderGap = along > 0 && Math.abs(across) < Math.max(1.3, size.w / 2 + 1.3) ? along - size.l / 2 - 1.5 : Infinity;
       const room = Math.min(gap, riderGap);
       const want = room < 1.2 ? 0 : room < 9 ? (room - 1.2) / 7.8 : 1;
       s[i].pace += (want - s[i].pace) * Math.min(1, dt * (want < s[i].pace ? 5 : 1.1));
@@ -429,7 +437,7 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
           {/* The Corolla model is left-hand drive: mirrored, its wheel is on the right. */}
           <group scale={v.kind === "corolla" ? MIRROR : undefined}>
             <Suspense fallback={<BoxCng />}>
-              <VehicleBody kind={v.kind} paint={v.paint} />
+              <VehicleBody kind={v.kind} paint={v.paint} livery={v.livery} />
             </Suspense>
             {v.kind in CREWED && (
               <Suspense fallback={null}>
@@ -800,13 +808,11 @@ function PerfWatch() {
   return null;
 }
 
-/** Which vehicles drive, by device: all nine on strong ones, fewer and no big lorry on weak ones. */
+/** Which vehicles drive, by device: everything on strong ones; fewer on others (no rickshaws in the
+ * traffic: each pedalling puller is costly to pose; one bus; no lorries on weak ones). */
+const RANK: Record<Tier, number> = { low: 0, mid: 1, high: 2 };
 function fleetFor(tier: Tier) {
-  // Rickshaws in the traffic only on strong devices: each pedalling puller is costly to pose.
-  const motors = FLEET.filter((v) => v.kind !== "rickshaw");
-  if (tier === "high") return FLEET;
-  if (tier === "mid") return motors.filter((_, i) => i % 3 !== 2);
-  return motors.filter((v, i) => i % 2 === 0 && v.kind !== "lorry");
+  return FLEET.filter((v) => RANK[v.min] <= RANK[tier]);
 }
 
 /** The city beyond: tall blocks with lit windows, instanced and fogged. */

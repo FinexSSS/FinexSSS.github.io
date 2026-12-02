@@ -15,7 +15,8 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 
-import { initialTier, isPhone, settingsFor } from "./quality";
+import { BUS, BusBody } from "./Bus";
+import { initialTier, isPhone, settingsFor, type Tier } from "./quality";
 import { poleSpots } from "./solids";
 import { glowTexture, shadowTexture } from "./textures";
 
@@ -435,7 +436,7 @@ export function RealRickshaw({ spin }: { spin: React.RefObject<number> }) {
 // ---------------------------------------------------------------------------------------------
 // Traffic
 
-type Kind = "cng" | "corolla" | "hiace" | "lorry" | "truck" | "rickshaw";
+type Kind = "cng" | "corolla" | "hiace" | "lorry" | "truck" | "rickshaw" | "bus" | "bike";
 
 /** Where each vehicle's lights are, in its own space (front is +z), and its footprint. */
 const KINDS: Record<Kind, { head: [number, number, number][]; tail: [number, number, number][]; w: number; l: number }> = {
@@ -445,6 +446,8 @@ const KINDS: Record<Kind, { head: [number, number, number][]; tail: [number, num
   lorry: { head: [[-0.88, 0.88, 4.06], [0.88, 0.88, 4.06]], tail: [[-1.1, 0.7, -4.08], [1.1, 0.7, -4.08]], w: 2.7, l: 8.4 },
   truck: { head: [[-0.92, 0.95, 3.7], [0.92, 0.95, 3.7]], tail: [[-1.05, 0.78, -3.72], [1.05, 0.78, -3.72]], w: 2.6, l: 7.7 },
   rickshaw: { head: [[0, 0.9, 0.86]], tail: [], w: 1.3, l: 2.7 },
+  bus: { head: [[-0.92, 0.82, BUS.l / 2 + 0.02], [0.92, 0.82, BUS.l / 2 + 0.02]], tail: [[-1.05, 0.95, -BUS.l / 2 - 0.02], [1.05, 0.95, -BUS.l / 2 - 0.02]], w: BUS.w, l: BUS.l },
+  bike: { head: [[0, 1.02, 0.86]], tail: [[0, 0.84, -0.98]], w: 0.8, l: 2.0 },
 };
 
 function Lights({ kind }: { kind: Kind }) {
@@ -506,7 +509,7 @@ function TrafficRickshaw() {
 const PAINT: Partial<Record<Kind, RegExp>> = { corolla: /main_paint/i, hiace: /^paint$/i };
 
 /** A vehicle body: the real model with its lights and shadow. */
-export function VehicleBody({ kind, paint }: { kind: Kind; paint?: string }) {
+export function VehicleBody({ kind, paint, livery = 0 }: { kind: Kind; paint?: string; livery?: number }) {
   if (kind === "rickshaw") {
     return (
       <group>
@@ -516,11 +519,20 @@ export function VehicleBody({ kind, paint }: { kind: Kind; paint?: string }) {
       </group>
     );
   }
+  if (kind === "bus") {
+    return (
+      <group>
+        <BusBody index={livery} />
+        <Lights kind={kind} />
+        <ContactShadow w={BUS.w + 0.3} l={BUS.l + 0.3} />
+      </group>
+    );
+  }
   return <CarBody kind={kind} paint={paint} />;
 }
 
-function CarBody({ kind, paint }: { kind: Exclude<Kind, "rickshaw">; paint?: string }) {
-  const copy = useCopy(kind);
+function CarBody({ kind, paint }: { kind: Exclude<Kind, "rickshaw" | "bus">; paint?: string }) {
+  const copy = useCopy(kind === "bike" ? "pulsar" : kind);
   const k = KINDS[kind];
   useLayoutEffect(() => {
     const re = PAINT[kind];
@@ -549,19 +561,25 @@ function CarBody({ kind, paint }: { kind: Exclude<Kind, "rickshaw">; paint?: str
   );
 }
 
-export const FLEET: { kind: Kind; lane: 0 | 1; start: number; pace?: number; paint?: string }[] = [
-  { kind: "rickshaw", lane: 0, start: 0.12, pace: 0.42 },
-  { kind: "rickshaw", lane: 1, start: 0.45, pace: 0.4 },
-  { kind: "rickshaw", lane: 0, start: 0.72, pace: 0.45 },
-  { kind: "cng", lane: 0, start: 0.02 },
-  { kind: "corolla", lane: 0, start: 0.2, paint: "#e9eaec" },
-  { kind: "lorry", lane: 0, start: 0.44 },
-  { kind: "cng", lane: 0, start: 0.63 },
-  { kind: "hiace", lane: 0, start: 0.81, paint: "#c9ccd0" },
-  { kind: "truck", lane: 1, start: 0.1 },
-  { kind: "cng", lane: 1, start: 0.34 },
-  { kind: "corolla", lane: 1, start: 0.56, paint: "#1b1d22" },
-  { kind: "cng", lane: 1, start: 0.79 },
+/** Everything on the road, and the weakest device each is shown on (`min`). */
+export const FLEET: { kind: Kind; lane: 0 | 1; start: number; min: Tier; pace?: number; paint?: string; livery?: number }[] = [
+  { kind: "rickshaw", lane: 0, start: 0.12, pace: 0.42, min: "high" },
+  { kind: "rickshaw", lane: 1, start: 0.45, pace: 0.4, min: "high" },
+  { kind: "rickshaw", lane: 0, start: 0.72, pace: 0.45, min: "high" },
+  { kind: "cng", lane: 0, start: 0.02, min: "low" },
+  { kind: "corolla", lane: 0, start: 0.2, paint: "#e9eaec", min: "mid" },
+  { kind: "bus", lane: 0, start: 0.31, pace: 0.9, livery: 0, min: "mid" },
+  { kind: "lorry", lane: 0, start: 0.44, min: "high" },
+  { kind: "bike", lane: 0, start: 0.52, pace: 1.15, min: "mid" },
+  { kind: "cng", lane: 0, start: 0.63, min: "mid" },
+  { kind: "hiace", lane: 0, start: 0.81, paint: "#c9ccd0", min: "low" },
+  { kind: "truck", lane: 1, start: 0.1, min: "high" },
+  { kind: "bike", lane: 1, start: 0.22, pace: 1.2, min: "low" },
+  { kind: "cng", lane: 1, start: 0.34, min: "low" },
+  { kind: "corolla", lane: 1, start: 0.56, paint: "#1b1d22", min: "mid" },
+  { kind: "bike", lane: 1, start: 0.66, pace: 1.1, min: "high" },
+  { kind: "cng", lane: 1, start: 0.79, min: "low" },
+  { kind: "bus", lane: 1, start: 0.91, pace: 0.9, livery: 1, min: "high" },
 ];
 export const KIND_SIZE = KINDS;
 
