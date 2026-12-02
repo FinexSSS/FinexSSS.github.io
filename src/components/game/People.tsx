@@ -13,12 +13,12 @@ import { type GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 
-import { stepAt } from "./audio";
+import { stepAt, voiceAt } from "./audio";
 import { ContactShadow, reach, singlePass } from "./Models";
 import { accentOf } from "./Places";
 import { initialTier, isPhone, settingsFor, type Tier } from "./quality";
 import { pushOut, roadside, SOLIDS } from "./solids";
-import { getUi, rider, setUi, type Trip } from "./state";
+import { getUi, rider, say, setUi, type Trip } from "./state";
 import { glowTexture, glyphTexture, seeded } from "./textures";
 import { type PlaceKind, PLACES, POND, RING, SHOP, STALL, VENDORS } from "./world";
 
@@ -366,14 +366,19 @@ export function accessorise(body: THREE.Object3D, look: Look) {
     add(bone("Bip01_L_Clavicle") ?? neck, new THREE.Mesh(ACCESSORY.strip, mat), shoulder.clone().add(new THREE.Vector3(0, -0.22, -0.1)), new THREE.Vector3(0.13, 0.46, 0.015));
   }
   if (look.orna && spine && lArm && rArm) {
-    // Over both shoulders, falling down the back, and across the front of the chest.
+    // Over both shoulders and down the front, the two ends falling in a V toward the waist: thin
+    // strips of cloth (wide flat boards looked like cardboard).
     const mat = new THREE.MeshStandardMaterial({ color: look.orna, roughness: 0.9, side: THREE.DoubleSide });
-    for (const arm of [lArm, rArm]) {
-      const s = at(neck ?? spine).lerp(at(arm), 0.6);
-      add(spine, new THREE.Mesh(ACCESSORY.strip, mat), s.clone().add(new THREE.Vector3(0, -0.28, -0.1)), new THREE.Vector3(0.16, 0.58, 0.012));
+    for (const [arm, sign] of [
+      [lArm, 1],
+      [rArm, -1],
+    ] as const) {
+      const s = at(neck ?? spine).lerp(at(arm), 0.55);
+      const strip = new THREE.Mesh(ACCESSORY.strip, mat);
+      strip.rotation.z = -0.3 * sign;
+      strip.rotation.x = -0.12;
+      add(spine, strip, s.clone().add(new THREE.Vector3(-0.05 * sign, -0.21, 0.1)), new THREE.Vector3(0.09, 0.44, 0.008));
     }
-    const chest = at(spine).add(new THREE.Vector3(0, 0.08, 0.12));
-    add(spine, new THREE.Mesh(ACCESSORY.strip, mat), chest, new THREE.Vector3(0.36, 0.16, 0.012));
   }
 }
 
@@ -514,7 +519,70 @@ export const FOOTPATH = loopOf(roadside(1, RING.width / 2 + 0.75));
 export const WALK_SPEED = 1.35;
 
 /** Someone walking a loop, and how far into their next step they are (for the sound of it). */
-type Walker = { person: Person; loop: ReturnType<typeof loopOf>; d: number; dir: 1 | -1; speed: number; aside: number; stride: number };
+type Walker = { person: Person; loop: ReturnType<typeof loopOf>; d: number; dir: 1 | -1; speed: number; aside: number; stride: number; halt?: number };
+
+const headAt = new THREE.Vector3();
+const handAt = new THREE.Vector3();
+const reachFor = new THREE.Vector3();
+const elbow = new THREE.Vector3();
+
+/** Rain: umbrellas open one by one (each walker in their own moment), held up over the head, the
+ * right arm raised to hold it; the first to open near the rickshaw stops and curses the weather. */
+function stepBrollies(crowd: CrowdState, dt: number) {
+  const raining = getUi().rain;
+  const started = raining && !crowd.wasRaining;
+  crowd.wasRaining = raining;
+  let cursed = !started;
+  for (const b of crowd.brollies) {
+    const p = b.walker.person;
+    if (started) b.pause = b.delay;
+    if (raining && b.pause > 0) b.pause -= dt;
+    const want = raining && b.pause <= 0 ? 1 : 0;
+    const before = b.open;
+    b.open += Math.sign(want - b.open) * Math.min(Math.abs(want - b.open), dt / 0.7);
+    b.mesh.visible = b.open > 0.01 && p.root.visible;
+    if (!b.mesh.visible || !b.head) continue;
+    b.head.getWorldPosition(headAt);
+    if (b.hand) b.hand.getWorldPosition(handAt);
+    else handAt.copy(headAt).setY(headAt.y - 0.3);
+    holdUmbrella(b.canopy, b.stick, headAt, handAt, b.open);
+    // Just opened, close to the rickshaw: stop, look up, and say what everyone says.
+    if (!cursed && before < 0.05 && b.open >= 0.05 && Math.hypot(rider.x - headAt.x, rider.z - headAt.z) < 16 && getUi().started) {
+      cursed = true;
+      b.walker.halt = 2.6;
+      const male = p.who[0] === "m";
+      say(male ? "ধুর! এই অসময়ের বৃষ্টি আর থামবে না!" : "উফ! আবার বৃষ্টি! কাপড় সব ভিজে গেল!", male ? "Ugh! This untimely rain won't ever stop!" : "Ugh! Rain again! My clothes are soaked!", () => (p.root.visible ? { x: p.root.position.x, y: 1.95, z: p.root.position.z } : null), 3.2);
+      voiceAt(male ? "man" : "woman", true, p.root.position.x, 1.5, p.root.position.z);
+    }
+  }
+}
+
+/** The right arm raised to hold an umbrella's stick, in front of the face (on top of the walk). */
+function umbrellaArm(p: Person, brolly: () => number) {
+  const b = (n: string) => p.root.getObjectByName(n);
+  const upper = b("Bip01_R_UpperArm");
+  const lower = b("Bip01_R_Forearm");
+  const hand = b("Bip01_R_Hand");
+  if (!upper || !lower || !hand) return null;
+  p.root.updateMatrixWorld(true);
+  const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
+  const la = at(upper).distanceTo(at(lower));
+  const lb = at(lower).distanceTo(at(hand));
+  return () => {
+    const k = brolly();
+    if (k <= 0.01) return;
+    const h = p.root.rotation.y;
+    upper.getWorldPosition(reachFor);
+    hand.getWorldPosition(handAt);
+    // In front of the chest, just below the chin, a little to the middle.
+    reachFor.x += Math.sin(h) * 0.24 + Math.cos(h) * 0.1;
+    reachFor.z += Math.cos(h) * 0.24 - Math.sin(h) * 0.1;
+    reachFor.y += 0.02;
+    handAt.lerp(reachFor, Math.min(1, k * 1.5));
+    elbow.set(-Math.cos(h) * 0.6, -1, Math.sin(h) * 0.6);
+    reach(upper, lower, hand, handAt, elbow, la, lb);
+  };
+}
 
 /** Footsteps: a step every 0.72 m walked; heard only close by. */
 export function footsteps(w: { stride: number }, metres: number, x: number, z: number) {
@@ -565,7 +633,44 @@ type Cup = { person: Person; hand: THREE.Object3D; finger: THREE.Object3D; mesh:
 const CUP = new THREE.CylinderGeometry(0.036, 0.028, 0.078, 10);
 const CUP_MATERIAL = new THREE.MeshStandardMaterial({ color: "#f4efe6", roughness: 0.5 });
 
-type CrowdState = { walkers: Walker[]; still: Person[]; cups: Cup[] };
+type CrowdState = { walkers: Walker[]; still: Person[]; cups: Cup[]; brollies: Brolly[]; wasRaining: boolean };
+
+/** An umbrella: a dark canopy on a stick, opening from closed when it starts to rain. */
+type Brolly = { walker: Walker; mesh: THREE.Group; canopy: THREE.Object3D; stick: THREE.Object3D; open: number; delay: number; head: THREE.Object3D | null; hand: THREE.Object3D | null; pause: number };
+const BROLLY_COLOURS = ["#15171c", "#1d2a4a", "#3a1420", "#123826", "#2b2b2b"].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, side: THREE.DoubleSide }));
+const STICK_MATERIAL = new THREE.MeshStandardMaterial({ color: "#2a2620", roughness: 0.6, metalness: 0.3 });
+const CANOPY = new THREE.ConeGeometry(0.55, 0.26, 10, 1, true);
+const STICK = new THREE.CylinderGeometry(0.011, 0.011, 1, 5);
+
+/** An umbrella's parts, in a group: the canopy above, the stick down from it. */
+export function umbrellaMesh(material: THREE.Material, size = 1) {
+  const mesh = new THREE.Group();
+  const canopy = new THREE.Mesh(CANOPY, material);
+  canopy.userData.size = size;
+  const stick = new THREE.Mesh(STICK, STICK_MATERIAL);
+  mesh.add(canopy, stick);
+  mesh.visible = false;
+  return { mesh, canopy, stick };
+}
+
+const up = new THREE.Vector3();
+const low = new THREE.Vector3();
+
+/** Hold an umbrella: the canopy above `head` (opened `open`, 0 to 1), the stick down to `hand`. */
+export function holdUmbrella(canopy: THREE.Object3D, stick: THREE.Object3D, head: THREE.Vector3, hand: THREE.Vector3, open: number, lift = 0.5) {
+  up.copy(head);
+  up.y += lift;
+  const k = Math.max(0.12, open);
+  const s = (canopy.userData.size as number | undefined) ?? 1;
+  canopy.position.copy(up);
+  // Opening: the ribs spread out and the canopy flattens.
+  canopy.scale.set(k * s, s * (1.6 - 0.6 * k), k * s);
+  low.copy(hand);
+  stick.position.lerpVectors(up, low, 0.5);
+  stick.scale.set(1, Math.max(0.2, up.distanceTo(low)), 1);
+  stick.lookAt(up);
+  stick.rotateX(Math.PI / 2);
+}
 type Spot = { x: number; z: number; turn: number };
 
 /**
@@ -713,7 +818,17 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     const r = VENDORS.rickshaws[0];
     atWorld(r.x + SEAT.z * Math.sin(r.heading), r.z + SEAT.z * Math.cos(r.heading), r.heading, pickOf("m05"), "sit", SEAT.y, "puller");
   }
-  return { walkers, still, cups };
+  // Umbrellas for most of the walkers, put up when it rains.
+  const brollies: Brolly[] = walkers
+    .filter((_, i) => i % 4 !== 3)
+    .map((walker, i) => {
+      const { mesh, canopy, stick } = umbrellaMesh(BROLLY_COLOURS[i % BROLLY_COLOURS.length]);
+      const p = walker.person.root;
+      const b: Brolly = { walker, mesh, canopy, stick, open: 0, delay: rand() * 3, head: p.getObjectByName("Bip01_Head") ?? null, hand: p.getObjectByName("Bip01_R_Hand") ?? null, pause: 0 };
+      walker.person.after = umbrellaArm(walker.person, () => b.open);
+      return b;
+    });
+  return { walkers, still, cups, brollies, wasRaining: false };
 }
 
 const hand = new THREE.Vector3();
@@ -733,10 +848,12 @@ function stepCrowd(crowd: CrowdState, dt: number) {
     const free = pushOut(here.x + nx * out * w.aside, here.z + nz * out * w.aside, 0.3, SOLIDS);
     const close = Math.hypot(rider.x - free.x, rider.z - free.z) < 3.6;
     w.aside += ((close ? 1.3 : 0) - w.aside) * Math.min(1, dt * 3);
-    const speed = close ? w.speed * 0.35 : w.speed;
+    const halted = (w.halt ?? 0) > 0;
+    if (halted) w.halt = (w.halt ?? 0) - dt;
+    const speed = halted ? 0 : close ? w.speed * 0.35 : w.speed;
     w.d += w.dir * speed * dt;
     if (w.person.root.visible) footsteps(w, speed * dt, free.x, free.z);
-    w.person.play("walk");
+    w.person.play(halted ? "idle" : "walk", 0.3);
     const walk = w.person.actions.get("walk");
     if (walk) walk.timeScale = speed / WALK_SPEED;
     w.person.root.position.set(free.x, 0, free.z);
@@ -749,6 +866,7 @@ function stepCrowd(crowd: CrowdState, dt: number) {
     person.tick(dt);
     PEOPLE_BODIES.push({ x: person.root.position.x, z: person.root.position.z, r: 0.35 });
   }
+  stepBrollies(crowd, dt);
   for (const cup of crowd.cups) {
     cup.mesh.visible = cup.person.root.visible;
     if (!cup.mesh.visible) continue;
@@ -773,11 +891,13 @@ export function Crowd() {
     for (const w of c.walkers) g.add(w.person.root);
     for (const person of c.still) g.add(person.root);
     for (const cup of c.cups) g.add(cup.mesh);
+    for (const b of c.brollies) g.add(b.mesh);
     crowd.current = c;
     return () => {
       for (const w of c.walkers) g.remove(w.person.root);
       for (const person of c.still) g.remove(person.root);
       for (const cup of c.cups) g.remove(cup.mesh);
+      for (const b of c.brollies) g.remove(b.mesh);
       crowd.current = null;
       PEOPLE_BODIES.length = 0;
       STREET.length = 0;

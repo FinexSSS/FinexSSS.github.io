@@ -29,8 +29,11 @@ import {
   loopOf,
   lookFor,
   markBody,
+  holdUmbrella,
   PEOPLE_BODIES,
   Person,
+  POND_LOOP,
+  umbrellaMesh,
   useAssets,
   type Who,
 } from "./People";
@@ -45,6 +48,8 @@ const withMeshopt = (loader: GLTFLoader) => {
 };
 
 const RANK: Record<Tier, number> = { low: 0, mid: 1, high: 2 };
+/** The couple's umbrella: big enough for two, dark red. */
+const COUPLE_BROLLY = new THREE.MeshStandardMaterial({ color: "#5a1626", roughness: 0.55, side: THREE.DoubleSide });
 const near = (x: number, z: number, r: number) => Math.hypot(rider.x - x, rider.z - z) < r;
 /** Quiet enough to overhear: no conversation of your own, no story open. */
 const listening = () => {
@@ -693,6 +698,80 @@ function people(assets: Assets, tier: Tier, kids: Assets | null): Actor[] {
         balloonMat.dispose();
         stringGeo.dispose();
         (string.material as THREE.Material).dispose();
+      },
+    });
+  }
+
+  // A young couple strolling round the pond; in the rain, under one umbrella, which he holds.
+  {
+    const him = make(assets, pickOf("m08", "m15", "m17"));
+    const her = make(assets, pickOf("f11", "f06"));
+    him.play("walk", 0, 0.1);
+    her.play("walk", 0, 0.55);
+    const { mesh, canopy, stick } = umbrellaMesh(COUPLE_BROLLY, 1.35);
+    const hold = arm(him, "R");
+    const himHead = him.root.getObjectByName("Bip01_Head");
+    const herHead = her.root.getObjectByName("Bip01_Head");
+    const stroll = { d: POND_LOOP.total * 0.6, stride: 0, open: 0 };
+    const v = { a: new THREE.Vector3(), b: new THREE.Vector3(), mid: new THREE.Vector3(), hand: new THREE.Vector3(), pole: new THREE.Vector3() };
+    // His arm up, the stick between their heads.
+    him.after = () => {
+      if (stroll.open < 0.02 || !hold || !himHead || !herHead) return;
+      himHead.getWorldPosition(v.a);
+      herHead.getWorldPosition(v.b);
+      v.mid.lerpVectors(v.a, v.b, 0.45);
+      v.mid.y -= 0.32;
+      v.pole.set(0, -1, 0);
+      hold.reach(v.mid, v.pole);
+    };
+    const dry = script(
+      [
+        { p: her, voice: "woman", loud: false, bn: "ফুচকা খাওয়াবা?", en: "Will you buy me fuchka?" },
+        { p: him, voice: "man", loud: false, bn: "আজকে না, মাসের শেষ।", en: "Not today, it's the end of the month." },
+        { p: her, voice: "woman", loud: false, bn: "প্রতিদিনই তোমার মাসের শেষ!", en: "With you it's always the end of the month!" },
+      ],
+      14,
+      6,
+    );
+    const wet = script(
+      [
+        { p: her, voice: "woman", loud: false, bn: "কি বৃষ্টি রে বাবা!", en: "What rain, my goodness!" },
+        { p: him, voice: "man", loud: false, bn: "আরো কাছে আসো, ভিজে যাবা।", en: "Come closer, you'll get wet." },
+        { p: her, voice: "woman", loud: false, bn: "ইশ, ঢং!", en: "Oh please, don't be cheesy!" },
+      ],
+      14,
+      6,
+    );
+    actors.push({
+      people: [him, her],
+      group: mesh,
+      update: (dt, t) => {
+        const raining = getUi().rain;
+        stroll.open += Math.sign((raining ? 1 : 0) - stroll.open) * Math.min(Math.abs((raining ? 1 : 0) - stroll.open), dt / 0.8);
+        // Closer together under the umbrella.
+        const gap = 0.62 - 0.22 * stroll.open;
+        stroll.d += 0.85 * dt;
+        const here = POND_LOOP.at(stroll.d);
+        const nx = Math.cos(here.heading);
+        const nz = -Math.sin(here.heading);
+        him.root.position.set(here.x + nx * gap * 0.5, 0, here.z + nz * gap * 0.5);
+        her.root.position.set(here.x - nx * gap * 0.5, 0, here.z - nz * gap * 0.5);
+        him.root.rotation.y = her.root.rotation.y = here.heading;
+        for (const p of [him, her]) {
+          const w = p.actions.get("walk");
+          if (w) w.timeScale = 0.85 / 1.3;
+        }
+        footsteps(stroll, 0.85 * dt, here.x, here.z);
+        mesh.visible = stroll.open > 0.01 && him.root.visible;
+        if (mesh.visible && himHead && herHead) {
+          himHead.getWorldPosition(v.a);
+          herHead.getWorldPosition(v.b);
+          v.mid.lerpVectors(v.a, v.b, 0.5);
+          const hand = him.root.getObjectByName("Bip01_R_Hand");
+          if (hand) hand.getWorldPosition(v.hand);
+          holdUmbrella(canopy, stick, v.mid, v.hand, stroll.open, 0.55);
+        }
+        (raining ? wet : dry)(t);
       },
     });
   }
