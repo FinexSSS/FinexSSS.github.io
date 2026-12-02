@@ -75,11 +75,36 @@ export function singlePass(root: THREE.Object3D) {
   });
 }
 
+/**
+ * The CNG model's windscreen (one mesh with its tail lights) is fully metallic, so at night it
+ * mirrors the sky and shows as a white slab: it becomes tinted glass the driver shows through.
+ */
+function glassCng(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    const m = mesh.material as THREE.MeshStandardMaterial;
+    if (!mesh.isMesh || Array.isArray(m) || !/^back_light/.test(mesh.name) || m.userData.glass) return;
+    m.userData.glass = true;
+    m.color.set("#0b1014");
+    if (m.isMeshStandardMaterial) {
+      m.metalness = 0.3;
+      m.roughness = 0.05;
+    }
+    m.transparent = true;
+    m.opacity = 0.42;
+    m.depthWrite = false;
+    m.needsUpdate = true;
+  });
+}
+
 function prepare(gltf: GLTF) {
   if (prepared.has(gltf)) return;
   prepared.add(gltf);
   singlePass(gltf.scene);
-  if (!settingsFor(initialTier()).simpleMaterials) return;
+  if (!settingsFor(initialTier()).simpleMaterials) {
+    glassCng(gltf.scene);
+    return;
+  }
   const swap = (m: THREE.Material) => {
     const s = m as THREE.MeshStandardMaterial;
     if (!s.isMeshStandardMaterial) return m;
@@ -108,6 +133,7 @@ function prepare(gltf: GLTF) {
     const mesh = o as THREE.Mesh;
     if (mesh.isMesh) mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
   });
+  glassCng(gltf.scene);
 }
 
 export function useModel(name: ModelName): GLTF {

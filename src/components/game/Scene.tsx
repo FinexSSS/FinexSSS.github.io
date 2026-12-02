@@ -17,6 +17,7 @@ import { PlaceView } from "./Places";
 import { getTier, initialTier, settingsFor, stepDown, type Tier, useTier } from "./quality";
 import Festoons from "./Festoons";
 import Rain from "./Rain";
+import Road, { BREAKERS, roadOffset } from "./Road";
 import Rickshaw from "./Rickshaw";
 import Streetscape from "./Streetscape";
 import Vendors from "./Vendors";
@@ -70,10 +71,13 @@ function Ground({ roadTex, walkTex }: { roadTex?: Surface; walkTex?: Surface }) 
   useLayoutEffect(() => {
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
+    const rand = seeded(17);
     path.forEach((p, i) => {
       const n = path[(i + 1) % path.length];
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(n.x - p.x, n.z - p.z));
-      m.compose(new THREE.Vector3(p.x, 0.04, p.z), q, new THREE.Vector3(1, 1, 1));
+      // Worn away: some dashes gone, the rest of different lengths.
+      const left = rand() < 0.15 ? 0 : 0.5 + rand() * 0.5;
+      m.compose(new THREE.Vector3(p.x, 0.04, p.z), q, new THREE.Vector3(left ? 1 : 0, 1, left));
       dashes.current?.setMatrixAt(i, m);
     });
     if (dashes.current) dashes.current.instanceMatrix.needsUpdate = true;
@@ -409,7 +413,13 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
       const across = dx * Math.cos(heading) - dz * Math.sin(heading);
       const riderGap = along > 0 && Math.abs(across) < Math.max(1.3, size.w / 2 + 1.3) ? along - size.l / 2 - 1.5 : Infinity;
       const room = Math.min(gap, riderGap);
-      const want = room < 1.2 ? 0 : room < 9 ? (room - 1.2) / 7.8 : 1;
+      let want = room < 1.2 ? 0 : room < 9 ? (room - 1.2) / 7.8 : 1;
+      // Everyone slows for a speed breaker, and crawls over it.
+      for (const b of BREAKERS) {
+        const ahead = (b.x - px) * Math.sin(heading) + (b.z - pz) * Math.cos(heading);
+        const side = Math.abs((b.x - px) * Math.cos(heading) - (b.z - pz) * Math.sin(heading));
+        if (ahead > -size.l / 2 && ahead < 12 && side < 7) want = Math.min(want, 0.3 + Math.max(0, ahead) / 12 * 0.5);
+      }
       s[i].pace += (want - s[i].pace) * Math.min(1, dt * (want < s[i].pace ? 5 : 1.1));
       if (started && riderGap < 7 && t - s[i].honked > 4.5) {
         s[i].honked = t;
@@ -642,6 +652,25 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
     nx = THREE.MathUtils.clamp(nx, -BOUNDS.x, BOUNDS.x);
     nz = THREE.MathUtils.clamp(nz, -BOUNDS.z, BOUNDS.z);
     rider.distance += Math.hypot(nx - rider.x, nz - rider.z);
+    // Up or down a kerb, or over a speed breaker: a jolt, harder the faster.
+    const before = roadOffset(rider.x, rider.z);
+    const after = roadOffset(nx, nz);
+    let jolt = 0;
+    if (Math.abs(before) <= RING.width / 2 !== Math.abs(after) <= RING.width / 2) jolt = 0.25 + Math.abs(rider.speed) / 14;
+    for (const b of BREAKERS) {
+      const a0 = (rider.x - b.x) * b.dx + (rider.z - b.z) * b.dz;
+      const a1 = (nx - b.x) * b.dx + (nz - b.z) * b.dz;
+      const across = Math.abs((nx - b.x) * b.dz - (nz - b.z) * b.dx);
+      if (Math.sign(a0) !== Math.sign(a1) && across < RING.width / 2) jolt = Math.max(jolt, 0.2 + Math.abs(rider.speed) / 8);
+    }
+    if (jolt > 0) {
+      rider.bump = Math.max(rider.bump, Math.min(1, jolt));
+      const now = performance.now() / 1000;
+      if (now - d.thudAt > 0.3) {
+        thud(Math.min(1, jolt) * 0.6);
+        d.thudAt = now;
+      }
+    }
     rider.x = nx;
     rider.z = nz;
     if (rider.distance > 1000) unlock("distance");
@@ -1139,6 +1168,7 @@ export default function Scene({ events, wide, onLoaded }: { events: SceneEvents;
       <Vendors />
       <Streetscape />
       <Festoons />
+      <Road />
       <Suspense fallback={null}>
         <PassengerPerson />
         <Crowd />
