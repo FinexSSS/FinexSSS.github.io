@@ -129,6 +129,13 @@ function prepareSounds() {
     ["horn-bus-0", (c) => S.airHornBuffer(c, false)],
     ["horn-truck-0", (c) => S.airHornBuffer(c, true)],
     ["babble", S.babbleBuffer],
+    ["step-0", (c) => S.stepBuffer(c, 8)],
+    ["step-1", (c) => S.stepBuffer(c, 9)],
+    ["step-2", (c) => S.stepBuffer(c, 10)],
+    ["rattle-0", (c) => S.rattleBuffer(c, 6)],
+    ["voice-man-0-0", (c) => S.voiceBuffer(c, 118, false, 31, 2.2)],
+    ["voice-woman-1-0", (c) => S.voiceBuffer(c, 225 * 1.25, true, 34, 2.2)],
+    ["giggle-0", (c) => S.giggleBuffer(c, 2)],
   ];
   const idle = (fn: () => void) => ("requestIdleCallback" in window ? window.requestIdleCallback(fn, { timeout: 800 }) : setTimeout(fn, 60));
   const step = () => {
@@ -347,6 +354,41 @@ export function clinkAt(x: number, z: number) {
 export function barkAt(x: number, z: number) {
   const v = Math.floor(Math.random() * 3);
   playAt(buf(`bark-${v}`, (c) => S.barkBuffer(c, 9 + v)), x, 0.5, z, 0.42, { ref: 6, echo: 0.5, rate: 0.9 + Math.random() * 0.2 });
+}
+
+/** Someone talking (or shouting) at (x, y, z): a man, a woman or a child. */
+export function voiceAt(who: "man" | "woman" | "child", excited: boolean, x: number, y: number, z: number, gain = 1) {
+  const v = Math.floor(Math.random() * 3);
+  const pitch = who === "man" ? [118, 132, 108][v] : who === "woman" ? [225, 250, 270][v] : [320, 350, 300][v];
+  const key = `voice-${who}-${excited ? 1 : 0}-${v}`;
+  playAt(buf(key, (c) => S.voiceBuffer(c, pitch * (excited ? 1.25 : 1), excited, 31 + v * 7 + (excited ? 3 : 0), who === "child" ? 1.6 : 2.2)), x, y, z, (excited ? 0.5 : 0.3) * gain, { ref: 3, echo: 0.25 });
+}
+
+/** A child giggling, or crying, at (x, z). */
+export function giggleAt(x: number, z: number) {
+  const v = Math.floor(Math.random() * 2);
+  playAt(buf(`giggle-${v}`, (c) => S.giggleBuffer(c, 2 + v)), x, 1.0, z, 0.32, { ref: 3 });
+}
+export function cryAt(x: number, z: number) {
+  playAt(buf("cry", (c) => S.cryBuffer(c, 4)), x, 1.0, z, 0.3, { ref: 3 });
+}
+
+/** Jhalmuri shaken in its tin, at (x, z). */
+export function rattleAt(x: number, z: number) {
+  const v = Math.floor(Math.random() * 2);
+  playAt(buf(`rattle-${v}`, (c) => S.rattleBuffer(c, 6 + v)), x, 1.0, z, 0.3, { ref: 3, echo: 0.2 });
+}
+
+/** A footstep at (x, z): only close by, and quietly. */
+export function stepAt(x: number, z: number) {
+  if (Math.hypot(x - ear.x, z - ear.z) > 9) return;
+  const v = Math.floor(Math.random() * 3);
+  playAt(buf(`step-${v}`, (c) => S.stepBuffer(c, 8 + v)), x, 0.05, z, 0.14, { ref: 1.5, echo: 0.1, rate: 0.9 + Math.random() * 0.2 });
+}
+
+/** Clapping, hard, at (x, z). */
+export function clapAt(x: number, z: number) {
+  playAt(buf("clap", (c) => S.clapBuffer(c, 10)), x, 1.2, z, 0.45, { ref: 3, echo: 0.35 });
 }
 
 // ---------------------------------------------------------------------------------------------

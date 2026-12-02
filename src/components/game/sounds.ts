@@ -425,3 +425,169 @@ export function streetEcho(c: BaseAudioContext) {
   }
   return b;
 }
+
+// ---------------------------------------------------------------------------------------------
+// The street's characters
+
+/** One voice speaking (or shouting): glottal pulses at its own pitch through formants that move
+ * from vowel to vowel, syllable by syllable, with the little pauses of speech. */
+export function voiceBuffer(c: BaseAudioContext, pitch: number, excited: boolean, seed: number, seconds = 2.2) {
+  const VOWELS = [
+    [730, 1090],
+    [270, 2290],
+    [300, 870],
+    [530, 1840],
+    [570, 840],
+    [660, 1720],
+  ];
+  // Women's and children's formants sit higher.
+  const lift = pitch > 300 ? 1.25 : pitch > 170 ? 1.15 : 1;
+  return make(c, seconds, (d, sr) => {
+    const rand = rng(seed);
+    let phase = 0;
+    let next = 0;
+    let f1 = biquad("bandpass", 600, 4, sr);
+    let f2 = biquad("bandpass", 1500, 6, sr);
+    let amp = 0;
+    let target = 0;
+    let bend = 1;
+    for (let i = 0; i < d.length; i++) {
+      if (i >= next) {
+        const pause = rand() < (excited ? 0.08 : 0.16);
+        target = pause ? 0 : (excited ? 0.75 : 0.5) + rand() * 0.25;
+        const [a, b] = VOWELS[Math.floor(rand() * VOWELS.length)];
+        f1 = biquad("bandpass", a * lift, 4, sr);
+        f2 = biquad("bandpass", b * lift, 6, sr);
+        bend = 1 + (rand() - 0.4) * (excited ? 0.35 : 0.15);
+        next = i + Math.round(((excited ? 0.08 : 0.11) + rand() * 0.12) * sr * (pause ? 1.6 : 1));
+      }
+      amp += (target - amp) * 0.005;
+      const t = i / sr;
+      // Speech falls in pitch through a phrase; shouting stays up and strains.
+      const f = pitch * bend * (1 - 0.12 * (t / seconds)) * (1 + 0.03 * Math.sin(t * 31));
+      phase += f / sr;
+      const pulse = phase % 1 < 0.08 ? 1 - (phase % 1) / 0.08 : 0;
+      const src = pulse * 2 - 0.16 + (rand() - 0.5) * (excited ? 0.35 : 0.15);
+      d[i] = (f1(src) * 1.2 + f2(src) * 0.7) * amp;
+    }
+    // In and out softly.
+    const edge = Math.round(sr * 0.04);
+    for (let i = 0; i < edge; i++) {
+      d[i] *= i / edge;
+      d[d.length - 1 - i] *= i / edge;
+    }
+    normalise(d, 0.8);
+  });
+}
+
+/** A child's giggle: quick bright "hee-hee-hee", each a little lower. */
+export function giggleBuffer(c: BaseAudioContext, seed = 2) {
+  return make(c, 1.1, (d, sr) => {
+    const rand = rng(seed);
+    const n = 4 + Math.floor(rand() * 3);
+    let t = 0.03;
+    for (let k = 0; k < n; k++) {
+      const s0 = Math.round(t * sr);
+      const len = 0.075 + rand() * 0.03;
+      const f1 = biquad("bandpass", 420, 4, sr);
+      const f2 = biquad("bandpass", 2900, 6, sr);
+      const breath = biquad("highpass", 2000, 0.7, sr);
+      let phase = 0;
+      const pitch = 520 - k * 18 + rand() * 30;
+      for (let i = 0; i < len * sr && s0 + i < d.length; i++) {
+        const x = i / sr / len;
+        const env = Math.sin(Math.PI * x) ** 0.7;
+        phase += pitch / sr;
+        const pulse = phase % 1 < 0.1 ? 1 : 0;
+        // A breath of "h" before each.
+        const h = x < 0.3 ? breath(rand() * 2 - 1) * (0.3 - x) * 2 : 0;
+        d[s0 + i] += (f1(pulse) * 0.8 + f2(pulse) * 1.1) * env + h * 0.4;
+      }
+      t += len + 0.05 + rand() * 0.03;
+    }
+    normalise(d, 0.75);
+  });
+}
+
+/** A child crying: long wavering "waaah"s with sobbing breaths between. */
+export function cryBuffer(c: BaseAudioContext, seed = 4) {
+  return make(c, 3, (d, sr) => {
+    const rand = rng(seed);
+    let t = 0.05;
+    while (t < 2.8) {
+      const s0 = Math.round(t * sr);
+      const len = 0.7 + rand() * 0.5;
+      const f1 = biquad("bandpass", 900, 3, sr);
+      const f2 = biquad("bandpass", 1500, 4, sr);
+      let phase = 0;
+      for (let i = 0; i < len * sr && s0 + i < d.length; i++) {
+        const x = i / sr / len;
+        const env = Math.min(1, x / 0.1) * Math.min(1, (1 - x) / 0.25);
+        // Up to a wail, wavering, and down at the end.
+        const pitch = (430 + 120 * Math.sin(Math.PI * Math.min(1, x * 1.4))) * (1 + 0.04 * Math.sin(i / sr * 38));
+        phase += pitch / sr;
+        const pulse = phase % 1 < 0.12 ? 1 : 0;
+        d[s0 + i] += (f1(pulse) + f2(pulse) * 0.8 + (rand() - 0.5) * 0.15) * env;
+      }
+      t += len;
+      // Two quick sobbing breaths.
+      const hp = biquad("bandpass", 1800, 1.2, sr);
+      for (let b = 0; b < 2; b++) {
+        const b0 = Math.round((t + b * 0.13) * sr);
+        for (let i = 0; i < 0.08 * sr && b0 + i < d.length; i++) d[b0 + i] += hp(rand() * 2 - 1) * Math.sin((Math.PI * i) / (0.08 * sr)) * 0.5;
+      }
+      t += 0.32 + rand() * 0.2;
+    }
+    normalise(d, 0.75);
+  });
+}
+
+/** Jhalmuri being shaken in its tin: a quick run of bright, tinny rattles, then a pause. */
+export function rattleBuffer(c: BaseAudioContext, seed = 6) {
+  return make(c, 1.6, (d, sr) => {
+    const rand = rng(seed);
+    const modes = [2650, 3900, 5400, 7100];
+    const shakes = 9 + Math.floor(rand() * 4);
+    for (let k = 0; k < shakes; k++) {
+      const s0 = Math.round((0.03 + k * (0.105 + rand() * 0.015)) * sr);
+      const hit = 0.6 + rand() * 0.4;
+      // Puffed rice against tin: a burst of noise ringing the tin's modes.
+      for (const f of modes) {
+        const ff = f * (1 + (rand() - 0.5) * 0.03);
+        for (let i = 0; i < 0.05 * sr && s0 + i < d.length; i++) d[s0 + i] += Math.sin((2 * Math.PI * ff * i) / sr) * hit * Math.exp((-70 * i) / sr) * (0.4 + rand() * 0.6) * 0.5;
+      }
+      for (let i = 0; i < 0.03 * sr && s0 + i < d.length; i++) d[s0 + i] += (rand() * 2 - 1) * hit * Math.exp((-120 * i) / sr) * 0.6;
+    }
+    normalise(d, 0.7);
+  });
+}
+
+/** A footstep in sandals on concrete: the slap of the sole and a little scuff. */
+export function stepBuffer(c: BaseAudioContext, seed = 8) {
+  return make(c, 0.16, (d, sr) => {
+    const rand = rng(seed);
+    const slap = biquad("bandpass", 1400 + rand() * 500, 1.3, sr);
+    const thump = biquad("lowpass", 180, 0.7, sr);
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr;
+      d[i] = slap(rand() * 2 - 1) * Math.exp(-t * 90) * 1.2 + thump(rand() * 2 - 1) * Math.exp(-t * 40) * 2 + (rand() * 2 - 1) * 0.06 * Math.exp(-t * 25);
+    }
+    normalise(d, 0.6);
+  });
+}
+
+/** Clapping with flat palms, hard and loud, twice and twice again. */
+export function clapBuffer(c: BaseAudioContext, seed = 10) {
+  return make(c, 1.3, (d, sr) => {
+    const rand = rng(seed);
+    for (const at of [0.02, 0.24, 0.62, 0.84]) {
+      const s0 = Math.round((at + rand() * 0.02) * sr);
+      const body = biquad("bandpass", 1050 + rand() * 250, 1.6, sr);
+      for (let i = 0; i < 0.09 * sr && s0 + i < d.length; i++) {
+        const t = i / sr;
+        d[s0 + i] += body(rand() * 2 - 1) * Math.exp(-t * 55) * 1.6 + (rand() * 2 - 1) * Math.exp(-t * 160) * 0.5;
+      }
+    }
+    normalise(d, 0.8);
+  });
+}

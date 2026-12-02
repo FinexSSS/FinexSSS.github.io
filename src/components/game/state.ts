@@ -13,6 +13,18 @@ import { FIREFLIES, PLACES, START } from "./world";
 /** Where a point in the street is on the screen, in CSS pixels; set by the scene once it runs. */
 export const view: { toScreen: ((x: number, y: number, z: number) => { x: number; y: number } | null) | null } = { toScreen: null };
 
+/** Something someone says out loud near the rickshaw (not to you): shown over their head for a
+ * few seconds, in Bangla with English below. `at` says where their head is now (null: gone). */
+export type Said = { id: number; bn: string; en: string; until: number; at: () => { x: number; y: number; z: number } | null };
+export const said: Said[] = [];
+let saidCount = 0;
+
+/** Say a line out loud from `at`, for `seconds`. The newest three are shown. */
+export function say(bn: string, en: string, at: Said["at"], seconds = 3.4) {
+  said.push({ id: ++saidCount, bn, en, until: performance.now() / 1000 + seconds, at });
+  if (said.length > 3) said.splice(0, said.length - 3);
+}
+
 /** A fixed camera for close-up screenshots while developing; only switched on with ?photo in the URL. */
 export const photo = { on: false, x: 0, y: 0, z: 0, lx: 0, ly: 0, lz: 0, spin: null as number | null };
 

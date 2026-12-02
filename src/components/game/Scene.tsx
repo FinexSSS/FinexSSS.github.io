@@ -16,6 +16,7 @@ import { LightPool, Still } from "./Bits";
 import { PlaceView } from "./Places";
 import { getTier, initialTier, isPhone, settingsFor, stepDown, type Tier, useTier } from "./quality";
 import Festoons from "./Festoons";
+import Life from "./Life";
 import Rain from "./Rain";
 import Road, { BREAKERS, roadOffset } from "./Road";
 import Rickshaw from "./Rickshaw";
@@ -1210,6 +1211,7 @@ export default function Scene({ events, wide, onLoaded }: { events: SceneEvents;
         <PassengerPerson />
         <Crowd />
       </Suspense>
+      <Life />
       <TripDirector events={events} />
       <Rain drops={set.rain} />
       <Weather />

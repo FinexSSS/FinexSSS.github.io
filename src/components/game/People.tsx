@@ -13,7 +13,8 @@ import { type GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 
-import { ContactShadow, singlePass } from "./Models";
+import { stepAt } from "./audio";
+import { ContactShadow, reach, singlePass } from "./Models";
 import { accentOf } from "./Places";
 import { initialTier, isPhone, settingsFor, type Tier } from "./quality";
 import { pushOut, roadside, SOLIDS } from "./solids";
@@ -23,7 +24,9 @@ import { type PlaceKind, PLACES, POND, RING, SHOP, STALL, VENDORS } from "./worl
 
 export const PEOPLE = ["m15", "f06", "m17", "m04", "f11", "m05", "f10", "f16", "m08"] as const;
 export type Who = (typeof PEOPLE)[number];
-type Clip = "walk" | "idle" | "wave" | "sit" | "phone" | "drink" | "talk" | "work" | "worktable";
+export type Clip = "walk" | "idle" | "wave" | "sit" | "phone" | "drink" | "talk" | "work" | "worktable" | "clap" | "deny" | "sad" | "crouch" | "laugh" | "angry" | "cry";
+/** A body: one of the grown-ups, or a child (a boy, a girl; see Life.tsx). */
+export type Body = Who | "mk1" | "fk1";
 
 const withMeshopt = (loader: GLTFLoader) => {
   loader.setMeshoptDecoder(MeshoptDecoder);
@@ -138,6 +141,8 @@ export type Dress = "street" | "worker" | "driver" | "chauffeur";
 
 /** How much each body's skin is darkened (the Rocketbox faces are mostly pale). */
 const SKIN: Record<string, [number, number, number]> = {
+  mk1: [0.7, 0.58, 0.48],
+  fk1: [0.72, 0.6, 0.5],
   m04: [1, 1, 1],
   m05: [0.6, 0.48, 0.4],
   m15: [0.86, 0.76, 0.67],
@@ -161,7 +166,7 @@ const OLD_SHIRT = ["#8a8f96", "#a8b4c4", "#7a6a55", "#5b6b7a", "#b8a888", "#6e7f
 const CHAUFFEUR = ["#f2f2f0", "#dfe8f2", "#cfd8e4"];
 
 /** A look for the `n`th person of body `who`: varied, but the same every visit. */
-export function lookFor(who: Who, n: number, dress: Dress = "street"): Look {
+export function lookFor(who: Body, n: number, dress: Dress = "street"): Look {
   const rand = seeded(who.charCodeAt(1) * 31 + who.charCodeAt(2) * 7 + n * 101 + dress.length * 977);
   const male = who[0] === "m";
   const [r, g, b] = SKIN[who] ?? [0.85, 0.74, 0.64];
@@ -374,10 +379,10 @@ export function accessorise(body: THREE.Object3D, look: Look) {
 
 /** Beyond this, people are not drawn: at night, down the street, they are a few pixels tall (and
  * fewer still on a phone's small screen). */
-const viewDistance = () => (isPhone() ? 45 : 62);
+export const viewDistance = () => (isPhone() ? 45 : 62);
 
 /** One person: their own copy of a body, a mixer, and the clip they are playing. */
-class Person {
+export class Person {
   root = new THREE.Group();
   mixer: THREE.AnimationMixer;
   actions = new Map<Clip, THREE.AnimationAction>();
@@ -395,6 +400,9 @@ class Person {
   fadeU = { value: 1 };
   fade = 1;
   fadeTo = 1;
+  /** Something done after each animation step while close (a scratch, holding a hand): bones
+   * moved by hand on top of the clip. Close by, someone with one is animated every frame. */
+  after: ((dt: number) => void) | null = null;
   /** What they wear (tupi, gamcha, orna): hidden once they are mostly faded. */
   worn: THREE.Object3D[] = [];
   /** Fade toward `fadeTo`, and out toward the edge of sight; draw them only while any of them shows. */
@@ -417,17 +425,19 @@ class Person {
     let animated = false;
     if (visible) {
       this.frame = (this.frame + 1) % 4;
-      const every = d > 25 ? 4 : d > 12 || !moving ? 2 : 1;
+      const close = !!this.after && d < 22;
+      const every = close ? 1 : d > 25 ? 4 : d > 12 || !moving ? 2 : 1;
       if (this.frame % every === 0) {
         this.mixer.update(this.owed);
         this.owed = 0;
         animated = true;
+        if (close) this.after?.(dt);
       }
     }
     this.dirty = visible && (animated || moving);
     this.root.matrixWorldAutoUpdate = this.dirty;
   }
-  constructor(assets: Assets, public who: Who, look: Look = lookFor(who, 0)) {
+  constructor(assets: Assets, public who: Body, look: Look = lookFor(who, 0)) {
     const body = cloneSkinned(assets.bodies[who].scene);
     // Each person's own copy of the body and head materials, with their skin and clothes (one copy
     // per material, shared by the meshes using it). A mesh keeps a single material as a single
@@ -479,7 +489,7 @@ class Person {
 }
 
 /** A loop people walk along, with the distance round it. */
-function loopOf(points: { x: number; z: number }[]) {
+export function loopOf(points: { x: number; z: number }[]) {
   const cum = [0];
   for (let i = 1; i <= points.length; i++) {
     const a = points[i - 1];
@@ -499,11 +509,56 @@ function loopOf(points: { x: number; z: number }[]) {
   return { total, at };
 }
 
-const POND_LOOP = loopOf(Array.from({ length: 96 }, (_, i) => ({ x: Math.cos((i / 96) * Math.PI * 2) * (POND.rx + 4), z: Math.sin((i / 96) * Math.PI * 2) * (POND.rz + 3.4) })));
-const FOOTPATH = loopOf(roadside(1, RING.width / 2 + 0.75));
-const WALK_SPEED = 1.35;
+export const POND_LOOP = loopOf(Array.from({ length: 96 }, (_, i) => ({ x: Math.cos((i / 96) * Math.PI * 2) * (POND.rx + 4), z: Math.sin((i / 96) * Math.PI * 2) * (POND.rz + 3.4) })));
+export const FOOTPATH = loopOf(roadside(1, RING.width / 2 + 0.75));
+export const WALK_SPEED = 1.35;
 
-type Walker = { person: Person; loop: ReturnType<typeof loopOf>; d: number; dir: 1 | -1; speed: number; aside: number };
+/** Someone walking a loop, and how far into their next step they are (for the sound of it). */
+type Walker = { person: Person; loop: ReturnType<typeof loopOf>; d: number; dir: 1 | -1; speed: number; aside: number; stride: number };
+
+/** Footsteps: a step every 0.72 m walked; heard only close by. */
+export function footsteps(w: { stride: number }, metres: number, x: number, z: number) {
+  w.stride += metres / 0.72;
+  if (w.stride < 1) return;
+  w.stride -= 1;
+  stepAt(x, z);
+}
+
+/**
+ * Now and then, a scratch: the right hand round to the back of the right hip, rubbing, for a couple
+ * of seconds every quarter of a minute, the clip's own pose blended in and out around it.
+ */
+function scratcher(p: Person) {
+  const b = (n: string) => p.root.getObjectByName(n);
+  const upper = b("Bip01_R_UpperArm");
+  const lower = b("Bip01_R_Forearm");
+  const hand = b("Bip01_R_Hand");
+  const pelvis = b("Bip01_Pelvis");
+  if (!upper || !lower || !hand || !pelvis) return null;
+  p.root.updateMatrixWorld(true);
+  const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
+  const la = at(upper).distanceTo(at(lower));
+  const lb = at(lower).distanceTo(at(hand));
+  const v = { hip: new THREE.Vector3(), cur: new THREE.Vector3(), pole: new THREE.Vector3(), fwd: new THREE.Vector3(), side: new THREE.Vector3() };
+  let t = Math.random() * 10;
+  return (dt: number) => {
+    t += dt;
+    const k = t % 15;
+    if (k > 2.8) return;
+    const w = THREE.MathUtils.smoothstep(k, 0, 0.45) * (1 - THREE.MathUtils.smoothstep(k, 2.35, 2.8));
+    const h = p.root.rotation.y;
+    v.fwd.set(Math.sin(h), 0, Math.cos(h));
+    // A Rocketbox body's own +x is its left: its right is the other way.
+    v.side.set(-Math.cos(h), 0, Math.sin(h));
+    pelvis.getWorldPosition(v.hip);
+    v.hip.addScaledVector(v.fwd, -0.17).addScaledVector(v.side, 0.11);
+    v.hip.y += -0.04 + Math.sin(t * 17) * 0.035;
+    hand.getWorldPosition(v.cur).lerp(v.hip, w);
+    v.pole.copy(v.side).multiplyScalar(0.7).addScaledVector(v.fwd, -0.6);
+    v.pole.y = -0.3;
+    reach(upper, lower, hand, v.cur, v.pole, la, lb);
+  };
+}
 
 /** A cup of cha that follows a drinker's right hand. */
 type Cup = { person: Person; hand: THREE.Object3D; finger: THREE.Object3D; mesh: THREE.Mesh };
@@ -549,7 +604,7 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
   const add = (loop: ReturnType<typeof loopOf>, w: Who, d: number, dir: 1 | -1, speed: number) => {
     const person = make(w);
     person.play("walk", 0, rand());
-    walkers.push({ person, loop, d, dir, speed, aside: 0 });
+    walkers.push({ person, loop, d, dir, speed, aside: 0, stride: rand() });
     register(person, "walker");
   };
   /** Someone standing or sitting at a place, at a spot measured from its wall (raised `y`, onto a stage). */
@@ -617,7 +672,9 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     at("university", { x: SHOP.gate.flask.x + 0.55, z: SHOP.gate.flask.z - 0.1, turn: -0.4 }, pickOf("m05"), "talk");
     // The pitha seller on her crate by the stoves, the fuchka-wala behind his cart.
     near(VENDORS.pitha, -1.0, -0.5, 0.5, pickOf("f11"), "sit", "worker");
-    near(VENDORS.fuchka, 0, -0.62, 0, pickOf("m04"), "work");
+    // The fuchka-wala at his cart, now and then scratching where no customer should see.
+    const fuchkawala = near(VENDORS.fuchka, 0, -0.62, 0, pickOf("m04"), "work", "worker");
+    if (fuchkawala) fuchkawala.after = scratcher(fuchkawala);
   }
   if (full) {
     at("painter", { x: 4.55, z: 2.95, turn: 2.23 }, pickOf("m17"), "work");
@@ -678,6 +735,7 @@ function stepCrowd(crowd: CrowdState, dt: number) {
     w.aside += ((close ? 1.3 : 0) - w.aside) * Math.min(1, dt * 3);
     const speed = close ? w.speed * 0.35 : w.speed;
     w.d += w.dir * speed * dt;
+    if (w.person.root.visible) footsteps(w, speed * dt, free.x, free.z);
     w.person.play("walk");
     const walk = w.person.actions.get("walk");
     if (walk) walk.timeScale = speed / WALK_SPEED;
@@ -804,7 +862,7 @@ function onRickshaw(x: number, y: number, z: number, out: THREE.Vector3) {
 }
 
 /** Walk `p` towards (x, z) at walking pace; true when there. */
-function walkTo(p: Person, x: number, z: number, dt: number) {
+export function walkTo(p: Person, x: number, z: number, dt: number) {
   const pos = p.root.position;
   const dx = x - pos.x;
   const dz = z - pos.z;
@@ -820,7 +878,7 @@ function walkTo(p: Person, x: number, z: number, dt: number) {
 }
 
 /** Turn `p` smoothly to face `heading`. */
-function turnTo(p: Person, heading: number, dt: number) {
+export function turnTo(p: Person, heading: number, dt: number) {
   const r = p.root.rotation;
   r.y += Math.atan2(Math.sin(heading - r.y), Math.cos(heading - r.y)) * Math.min(1, dt * 6);
 }

@@ -9,7 +9,7 @@ import { bell, setMuted, setRainSound, wakeAudio } from "./audio";
 import { accentOf } from "./Places";
 import { askNearby, choose } from "./Passenger";
 import { routeTo } from "./Scene";
-import { getUi, input, rider, setUi, unlock, useUi, view } from "./state";
+import { getUi, input, rider, said, setUi, unlock, useUi, view } from "./state";
 import { BOUNDS, FIREFLIES, PLACES, POND, RING, signOf } from "./world";
 
 // Solid, not frosted: a backdrop blur over the moving street costs a full-screen blur every frame.
@@ -469,6 +469,65 @@ function Talk({ small, touch }: { small: boolean; touch: boolean }) {
   );
 }
 
+/** What people near the rickshaw say out loud: small bubbles over their heads, a few seconds each.
+ * Drawn straight into three bubbles every frame, so React does nothing while they move. */
+function Overheard() {
+  const ui = useUi();
+  const boxes = useRef<(HTMLDivElement | null)[]>([]);
+  const hidden = !!ui.open || !!ui.dialog;
+  useEffect(() => {
+    let frame = 0;
+    const shown = new Map<number, number>();
+    const step = () => {
+      const now = performance.now() / 1000;
+      for (let i = said.length - 1; i >= 0; i--) if (said[i].until < now) said.splice(i, 1);
+      // Bubbles that would cover each other: the newer one goes above.
+      const placed: { x: number; y: number; w: number; h: number }[] = [];
+      boxes.current.forEach((el, k) => {
+        if (!el) return;
+        const s = said[k];
+        const pt = s && !hidden ? s.at() : null;
+        const screen = pt ? view.toScreen?.(pt.x, pt.y, pt.z) : null;
+        if (!s || !screen) {
+          el.style.opacity = "0";
+          return;
+        }
+        if (shown.get(k) !== s.id) {
+          shown.set(k, s.id);
+          (el.children[0] as HTMLElement).textContent = s.bn;
+          (el.children[1] as HTMLElement).textContent = s.en;
+        }
+        const w = el.offsetWidth;
+        const h = el.offsetHeight;
+        const x = Math.min(Math.max(screen.x - w / 2, 8), window.innerWidth - w - 8);
+        let y = Math.min(Math.max(screen.y - h - 10, 8), window.innerHeight - h - 8);
+        for (const r of placed) if (x < r.x + r.w && r.x < x + w && y < r.y + r.h && r.y < y + h) y = r.y - h - 6;
+        placed.push({ x, y, w, h });
+        el.style.transform = `translate(${x}px, ${y}px)`;
+        // Fading out over its last half second.
+        el.style.opacity = String(Math.min(1, (s.until - now) / 0.5));
+      });
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [hidden]);
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
+      {[0, 1, 2].map((k) => (
+        <div
+          key={k}
+          ref={(el) => void (boxes.current[k] = el)}
+          className={`${glass} absolute top-0 left-0 max-w-[16rem] rounded-2xl rounded-bl-sm px-3 py-1.5 opacity-0 transition-opacity duration-200`}
+        >
+          <p lang="bn" className="font-bangla text-[14px] leading-snug text-[#f3ead7]" />
+          <p className="text-[11px] leading-snug text-[#a9a294]" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Someone close enough to ask for a ride: a button (and the T key). */
 function AskButton({ touch }: { touch: boolean }) {
   const ui = useUi();
@@ -691,6 +750,7 @@ export default function Hud({
           {!ui.dialog && <Peek touch={touch} />}
           <AskButton touch={touch} />
           <Talk small={small} touch={touch} />
+          <Overheard />
           <Panel />
           <Toast />
         </>
