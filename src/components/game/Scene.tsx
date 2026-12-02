@@ -7,7 +7,7 @@ import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
-import { horn, ringFar, setChain, setEngines, setMurmur, thud } from "./audio";
+import { bellAt, clinkAt, type EngineKind, type Heard, type HornKind, hornAt, setChain, setListener, setMurmurAt, setVehicles, thud } from "./audio";
 import { Crew, type CrewKind } from "./Crew";
 import { FirstModelsLoaded, FLEET, KIND_SIZE, moonlitReflections, NightReflections, PolesAndWires, VehicleBody } from "./Models";
 import { TripDirector, type TripEvents } from "./Passenger";
@@ -325,16 +325,27 @@ const LANES = [
 /** Where each vehicle is this frame, as circles along its length, so the rickshaw bumps into them. */
 const TRAFFIC_BODIES: { x: number; z: number; r: number }[] = [];
 
-const HORN: Record<(typeof FLEET)[number]["kind"], "cng" | "car" | "truck"> = {
+/** What each sounds like: its horns (Dhaka's buses and trucks love their musical horns) and its engine. */
+const HORN: Record<(typeof FLEET)[number]["kind"], HornKind[]> = {
+  cng: ["bulb"],
+  corolla: ["car"],
+  hiace: ["car"],
+  lorry: ["truck", "musical"],
+  truck: ["musical", "truck"],
+  rickshaw: [],
+  bus: ["bus", "musical", "bus"],
+  bike: ["bike"],
+};
+const ENGINE: Partial<Record<(typeof FLEET)[number]["kind"], EngineKind>> = {
   cng: "cng",
   corolla: "car",
   hiace: "car",
-  lorry: "truck",
-  truck: "truck",
-  rickshaw: "cng",
-  bus: "truck",
-  bike: "car",
+  lorry: "diesel",
+  truck: "diesel",
+  bus: "diesel",
+  bike: "bike",
 };
+const heard: Heard[] = [];
 
 /** How far from the middle of the road each kind keeps: rickshaws by the kerb, motorbikes squeezing
  * past on the inside, everything else in the lane. */
@@ -367,16 +378,16 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
   const total = path.length * 2;
   const cars = useRef<(THREE.Group | null)[]>([]);
   const sim = useRef(fleet.map((v) => ({ u: v.start, pace: 1, honked: -99 })));
-  // The nearest CNGs' engines, gathered every frame and passed to the sound a few times a second.
-  const engines = useRef({ level: 0, revs: 0, frame: 0 });
+  // Every vehicle's engine, gathered and passed to the sound a few times a second.
+  const engines = useRef({ frame: 0 });
   useFrame(({ clock }, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
     const t = clock.elapsedTime;
     const s = sim.current;
     const started = getUi().started;
     const e = engines.current;
-    e.level = 0;
-    e.revs = 0;
+    e.frame = (e.frame + 1) % 3;
+    heard.length = 0;
     TRAFFIC_BODIES.length = 0;
     fleet.forEach((v, i) => {
       const g = cars.current[i];
@@ -421,16 +432,17 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
         if (ahead > -size.l / 2 && ahead < 12 && side < 7) want = Math.min(want, 0.3 + Math.max(0, ahead) / 12 * 0.5);
       }
       s[i].pace += (want - s[i].pace) * Math.min(1, dt * (want < s[i].pace ? 5 : 1.1));
-      if (started && riderGap < 7 && t - s[i].honked > 4.5) {
+      // Honking at the rickshaw in the way; and, being Dhaka, honking anyway every so often.
+      const close = Math.hypot(dx, dz) < 70;
+      const atRider = riderGap < 7 && t - s[i].honked > 4.5;
+      if (started && close && (atRider || (t - s[i].honked > 3 && Math.random() < dt / 15))) {
         s[i].honked = t;
-        if (v.kind === "rickshaw") ringFar(1 - Math.hypot(dx, dz) / 30);
-        else horn(HORN[v.kind], 1 - Math.hypot(dx, dz) / 30);
+        const kinds = HORN[v.kind];
+        if (v.kind === "rickshaw") bellAt(px, pz);
+        else hornAt(kinds[Math.floor(Math.random() * kinds.length)], px, pz);
       }
-      if (v.kind === "cng") {
-        const near = Math.max(0, 1 - Math.hypot(dx, dz) / 28);
-        e.level = Math.max(e.level, near * near);
-        e.revs = Math.max(e.revs, s[i].pace * near);
-      }
+      const engine = ENGINE[v.kind];
+      if (engine && e.frame === 0) heard.push({ id: i, kind: engine, x: px, z: pz, pace: s[i].pace * Math.min(1, v.pace ?? 1) });
       s[i].u = (((s[i].u + dir * lane.speed * (v.pace ?? 1) * s[i].pace * dt) % 1) + 1) % 1;
       g.position.set(px, 0, pz);
       g.rotation.y = heading;
@@ -440,8 +452,7 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
         TRAFFIC_BODIES.push({ x: px + Math.sin(heading) * at, z: pz + Math.cos(heading) * at, r: size.w / 2 });
       }
     });
-    e.frame = (e.frame + 1) % 6;
-    if (e.frame === 0) setEngines(started ? e.level : 0, e.revs);
+    if (e.frame === 0) setVehicles(started ? heard : []);
   });
   return (
     <group>
@@ -643,11 +654,18 @@ function Controller({ events, wide }: { events: SceneEvents; wide: boolean }) {
     if (d.sound === 0 && ui.started) {
       setChain(rider.speed);
       let busy = 0;
+      let at: (typeof PLACES)[number] | null = null;
       for (const p of PLACES) {
         if (p.kind === "pond" || p.kind === "tree") continue;
-        busy = Math.max(busy, 1 - Math.hypot(rider.x - p.anchor.x, rider.z - p.anchor.z) / 18);
+        const k = 1 - Math.hypot(rider.x - p.anchor.x, rider.z - p.anchor.z) / 22;
+        if (k > busy) {
+          busy = k;
+          at = p;
+        }
       }
-      setMurmur(busy);
+      if (at) setMurmurAt(at.x + Math.sin(at.facing) * (at.d / 2 + 2), at.z + Math.cos(at.facing) * (at.d / 2 + 2), busy);
+      // At the tea stall, someone is always stirring a glass of cha.
+      if (at?.kind === "stall" && busy > 0.2 && Math.random() < 0.02) clinkAt(at.x + 1.5, at.z + Math.cos(at.facing) * (at.d / 2 + 1.2));
     }
     nx = THREE.MathUtils.clamp(nx, -BOUNDS.x, BOUNDS.x);
     nz = THREE.MathUtils.clamp(nz, -BOUNDS.z, BOUNDS.z);
@@ -1067,6 +1085,16 @@ function Fireflies({ events }: { events: SceneEvents }) {
 }
 
 
+/** The ears are where the camera is, facing where it looks. */
+const facing = new THREE.Vector3();
+function Listener() {
+  useFrame(({ camera }) => {
+    camera.getWorldDirection(facing);
+    setListener(camera.position.x, camera.position.y, camera.position.z, facing.x, facing.y, facing.z);
+  });
+  return null;
+}
+
 /** A soft light that rides along, so the rickshaw and the road around it are never black. */
 function RideLight() {
   const ref = useRef<THREE.PointLight>(null);
@@ -1177,6 +1205,7 @@ export default function Scene({ events, wide, onLoaded }: { events: SceneEvents;
       <Rain drops={set.rain} />
       <Weather />
       <Controller events={events} wide={wide} />
+      <Listener />
       <Effects />
       <PerfWatch />
       <Suspense fallback={null}>

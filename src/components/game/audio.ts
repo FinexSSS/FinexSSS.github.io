@@ -1,7 +1,18 @@
-/** Small sounds made with WebAudio, so nothing has to be downloaded. */
+/**
+ * The street's sound, made in code (nothing to download; see sounds.ts), and placed in it: each
+ * engine, horn, bell and voice comes from where it is, louder near, quieter far, to the left or
+ * right as you turn (HRTF on computers), pitched up coming and down going, with the echo of the
+ * buildings. Over it the city: a low roar, honking from every side, now and then a dog.
+ */
+
+import { isPhone } from "./quality";
+import * as S from "./sounds";
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+/** Everything goes into `mix`; placed sounds also into `send`, the street's echo. */
+let mix: GainNode | null = null;
+let send: GainNode | null = null;
 let muted = false;
 
 export function setMuted(m: boolean) {
@@ -18,17 +29,171 @@ export function wakeAudio() {
     master = ctx.createGain();
     master.gain.value = muted ? 0 : 1;
     master.connect(ctx.destination);
+    // A gentle limiter: Dhaka is loud, but many horns at once must not clip.
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -16;
+    limit.ratio.value = 4;
+    limit.attack.value = 0.004;
+    limit.release.value = 0.2;
+    limit.connect(master);
+    mix = ctx.createGain();
+    mix.connect(limit);
+    const echo = ctx.createConvolver();
+    echo.buffer = S.streetEcho(ctx);
+    const wet = ctx.createGain();
+    wet.gain.value = 0.32;
+    send = ctx.createGain();
+    send.connect(echo).connect(wet).connect(limit);
   }
   void ctx.resume();
+  prepareSounds();
+}
+
+/** Every sound the street uses, made in quiet moments, one at a time (once). */
+let preparing = false;
+function prepareSounds() {
+  if (preparing) return;
+  preparing = true;
+  const queue: [string, (c: BaseAudioContext) => AudioBuffer][] = [
+    ["engine-cng", S.cngEngineBuffer],
+    ["engine-car", S.carEngineBuffer],
+    ["engine-diesel", S.dieselEngineBuffer],
+    ["engine-bike", S.bikeEngineBuffer],
+    ["bell", (c) => S.bellBuffer(c, 2300, 1)],
+    ["horn-bulb-0", (c) => S.bulbHornBuffer(c)],
+    ["horn-car-0", (c) => S.carHornBuffer(c, false)],
+    ["horn-car-1", (c) => S.carHornBuffer(c, true)],
+    ["horn-bike-0", (c) => S.bikeHornBuffer(c)],
+    ["horn-bus-0", (c) => S.airHornBuffer(c, false)],
+    ["horn-truck-0", (c) => S.airHornBuffer(c, true)],
+    ["babble", S.babbleBuffer],
+  ];
+  const idle = (fn: () => void) => ("requestIdleCallback" in window ? window.requestIdleCallback(fn, { timeout: 800 }) : setTimeout(fn, 60));
+  const step = () => {
+    const next = queue.shift();
+    if (!next) return;
+    buf(next[0], next[1]);
+    idle(step);
+  };
+  idle(step);
 }
 
 function out() {
-  return ctx && master ? { ctx, master } : null;
+  return ctx && mix && send && !muted && ctx.state === "running" ? { ctx, mix, send } : null;
 }
+
+const buffers = new Map<string, AudioBuffer>();
+/** A synthesised sound, made the first time it is needed. */
+function buf(name: string, make: (c: BaseAudioContext) => AudioBuffer) {
+  let b = buffers.get(name);
+  if (!b && ctx) {
+    b = make(ctx);
+    buffers.set(name, b);
+  }
+  return b;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Where the listener is, and putting sounds in the street
+
+const ear = { x: 0, z: 0 };
+
+/** The listener is the camera: where it is and which way it looks. Every frame. */
+export function setListener(px: number, py: number, pz: number, fx: number, fy: number, fz: number) {
+  ear.x = px;
+  ear.z = pz;
+  if (!ctx) return;
+  const l = ctx.listener;
+  if (l.positionX) {
+    l.positionX.value = px;
+    l.positionY.value = py;
+    l.positionZ.value = pz;
+    l.forwardX.value = fx;
+    l.forwardY.value = fy;
+    l.forwardZ.value = fz;
+    l.upX.value = 0;
+    l.upY.value = 1;
+    l.upZ.value = 0;
+  } else {
+    l.setPosition(px, py, pz);
+    l.setOrientation(fx, fy, fz, 0, 1, 0);
+  }
+}
+
+function panner(c: AudioContext, ref: number) {
+  const p = c.createPanner();
+  p.panningModel = isPhone() ? "equalpower" : "HRTF";
+  p.distanceModel = "inverse";
+  p.refDistance = ref;
+  p.rolloffFactor = 1.1;
+  p.maxDistance = 400;
+  return p;
+}
+
+function setPos(p: PannerNode, x: number, y: number, z: number, at?: number) {
+  if (p.positionX && at !== undefined) {
+    p.positionX.setTargetAtTime(x, at, 0.04);
+    p.positionY.setTargetAtTime(y, at, 0.04);
+    p.positionZ.setTargetAtTime(z, at, 0.04);
+  } else if (p.positionX) {
+    p.positionX.value = x;
+    p.positionY.value = y;
+    p.positionZ.value = z;
+  } else p.setPosition(x, y, z);
+}
+
+/** Play a buffer once from (x, y, z). */
+function playAt(b: AudioBuffer | undefined, x: number, y: number, z: number, gain: number, opts: { rate?: number; ref?: number; echo?: number } = {}) {
+  const a = out();
+  if (!a || !b) return;
+  // Far away and quiet: not worth the nodes.
+  if (Math.hypot(x - ear.x, z - ear.z) > 220) return;
+  const src = a.ctx.createBufferSource();
+  src.buffer = b;
+  src.playbackRate.value = opts.rate ?? 1;
+  const g = a.ctx.createGain();
+  g.gain.value = gain;
+  const p = panner(a.ctx, opts.ref ?? 5);
+  setPos(p, x, y, z);
+  const e = a.ctx.createGain();
+  e.gain.value = opts.echo ?? 0.3;
+  src.connect(g).connect(p);
+  p.connect(a.mix);
+  p.connect(e).connect(a.send);
+  src.onended = () => {
+    src.disconnect();
+    p.disconnect();
+    e.disconnect();
+  };
+  src.start();
+}
+
+/** Play a buffer as your own (no place: the rickshaw's bell, its knocks). */
+function play(b: AudioBuffer | undefined, gain: number, rate = 1) {
+  const a = out();
+  if (!a || !b) return;
+  const src = a.ctx.createBufferSource();
+  src.buffer = b;
+  src.playbackRate.value = rate;
+  const g = a.ctx.createGain();
+  g.gain.value = gain;
+  src.connect(g).connect(a.mix);
+  const e = a.ctx.createGain();
+  e.gain.value = 0.18;
+  g.connect(e).connect(a.send);
+  src.onended = () => {
+    src.disconnect();
+    e.disconnect();
+  };
+  src.start();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Little sounds for the game itself
 
 function tone(freq: number, start: number, length: number, gain: number, type: OscillatorType = "sine", cutoff = 0) {
   const a = out();
-  if (!a || muted || a.ctx.state !== "running") return;
+  if (!a) return;
   const o = a.ctx.createOscillator();
   const g = a.ctx.createGain();
   o.type = type;
@@ -45,34 +210,17 @@ function tone(freq: number, start: number, length: number, gain: number, type: O
     f.frequency.value = cutoff;
     node = o.connect(f);
   }
-  node.connect(g).connect(a.master);
+  node.connect(g).connect(a.mix);
   o.start(t);
   o.stop(t + length + 0.05);
 }
 
-/** A rickshaw bell: two quick metallic rings. */
+/** The rickshaw's own bell: kring-kring. */
 export function bell() {
-  for (const at of [0, 0.13]) {
-    tone(2350, at, 0.5, 0.12);
-    tone(3520, at, 0.35, 0.06);
-    tone(5270, at, 0.2, 0.025);
-  }
+  play(buf("bell", (c) => S.bellBuffer(c, 2300, 1)), 0.32);
 }
 
-/** Another rickshaw's bell, further off and softer. */
-export function ringFar(volume: number) {
-  farBell(volume);
-}
-
-function farBell(volume: number) {
-  const v = Math.max(0, Math.min(1, volume));
-  for (const at of [0, 0.15]) {
-    tone(2200 + Math.random() * 300, at, 0.4, 0.05 * v, "sine", 3500);
-    tone(3300, at, 0.25, 0.02 * v, "sine", 3500);
-  }
-}
-
-/** Riding into something: a dull knock, louder the harder the hit. */
+/** Riding into something (or over a kerb): a dull knock, louder the harder, and a creak. */
 export function thud(strength: number) {
   const v = Math.max(0.25, Math.min(1, strength));
   tone(90, 0, 0.22, 0.3 * v, "sine", 300);
@@ -100,109 +248,159 @@ export function coins() {
   [1319, 1760, 2637].forEach((f, i) => tone(f, i * 0.07, 0.3, 0.06, "square", 3000));
 }
 
-/** A horn, quieter the further away. CNGs pip, cars play two notes, trucks blare low. */
-export function horn(kind: "cng" | "car" | "truck", volume = 1) {
-  const v = Math.max(0, Math.min(1, volume)) * 0.09;
-  if (v < 0.004) return;
-  if (kind === "cng") {
-    for (const at of [0, 0.22]) bulbHorn(at, v * 1.4);
-  } else if (kind === "car") {
-    tone(415, 0, 0.42, v, "sawtooth", 1500);
-    tone(523, 0, 0.42, v * 0.8, "sawtooth", 1500);
-  } else {
-    tone(233, 0, 0.75, v * 1.2, "sawtooth", 900);
-    tone(294, 0, 0.75, v, "sawtooth", 900);
+// ---------------------------------------------------------------------------------------------
+// The street's sounds, each from where it happens
+
+export type HornKind = "bulb" | "car" | "bike" | "bus" | "truck" | "musical";
+
+const HORNS: Record<HornKind, { make: (c: BaseAudioContext, v: number) => AudioBuffer; variants: number; gain: number; ref: number }> = {
+  bulb: { make: (c) => S.bulbHornBuffer(c), variants: 1, gain: 0.5, ref: 5 },
+  car: { make: (c, v) => S.carHornBuffer(c, v === 1), variants: 2, gain: 0.42, ref: 6 },
+  bike: { make: (c) => S.bikeHornBuffer(c), variants: 1, gain: 0.34, ref: 5 },
+  bus: { make: (c) => S.airHornBuffer(c, false), variants: 1, gain: 0.62, ref: 9 },
+  truck: { make: (c) => S.airHornBuffer(c, true), variants: 1, gain: 0.66, ref: 9 },
+  musical: { make: (c, v) => S.musicalHornBuffer(c, v), variants: 3, gain: 0.48, ref: 8 },
+};
+
+/** A horn, from (x, z). */
+export function hornAt(kind: HornKind, x: number, z: number, gain = 1) {
+  const h = HORNS[kind];
+  const v = Math.floor(Math.random() * h.variants);
+  playAt(buf(`horn-${kind}-${v}`, (c) => h.make(c, v)), x, 1.1, z, h.gain * gain, { ref: h.ref, rate: 0.97 + Math.random() * 0.06 });
+}
+
+/** Another rickshaw's bell, from (x, z): each a little differently tuned. */
+export function bellAt(x: number, z: number) {
+  const v = Math.floor(Math.random() * 3);
+  playAt(buf(`bell-${v}`, (c) => S.bellBuffer(c, [2100, 2450, 2750][v], 5 + v)), x, 1.0, z, 0.3, { ref: 4 });
+}
+
+/** A spoon stirring tea, at the stall at (x, z). */
+export function clinkAt(x: number, z: number) {
+  const v = Math.floor(Math.random() * 3);
+  playAt(buf(`clink-${v}`, (c) => S.clinkBuffer(c, 5 + v)), x, 1.0, z, 0.16, { ref: 2, echo: 0.15 });
+}
+
+/** A dog barking, at (x, z). */
+export function barkAt(x: number, z: number) {
+  const v = Math.floor(Math.random() * 3);
+  playAt(buf(`bark-${v}`, (c) => S.barkBuffer(c, 9 + v)), x, 0.5, z, 0.42, { ref: 6, echo: 0.5, rate: 0.9 + Math.random() * 0.2 });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Engines: a few voices of each kind, given to the nearest vehicles of that kind
+
+export type EngineKind = "cng" | "car" | "diesel" | "bike";
+
+const ENGINES: Record<EngineKind, { make: (c: BaseAudioContext) => AudioBuffer; gain: number; voices: [number, number] }> = {
+  cng: { make: S.cngEngineBuffer, gain: 0.5, voices: [3, 2] },
+  car: { make: S.carEngineBuffer, gain: 0.3, voices: [2, 1] },
+  diesel: { make: S.dieselEngineBuffer, gain: 0.62, voices: [2, 1] },
+  bike: { make: S.bikeEngineBuffer, gain: 0.42, voices: [2, 1] },
+};
+
+type Voice = { src: AudioBufferSourceNode; gain: GainNode; pan: PannerNode; id: number | null; dist: number; at: number };
+const pools: Partial<Record<EngineKind, Voice[]>> = {};
+
+/** A vehicle heard this frame: who it is, what it is, where, and how hard it is going (0 to 1). */
+export type Heard = { id: number; kind: EngineKind; x: number; z: number; pace: number };
+
+function poolOf(kind: EngineKind, a: { ctx: AudioContext; mix: GainNode; send: GainNode }) {
+  let pool = pools[kind];
+  if (pool) return pool;
+  const b = buf(`engine-${kind}`, ENGINES[kind].make);
+  pool = [];
+  const n = ENGINES[kind].voices[isPhone() ? 1 : 0];
+  for (let i = 0; i < n; i++) {
+    const src = a.ctx.createBufferSource();
+    src.buffer = b ?? null;
+    src.loop = true;
+    const gain = a.ctx.createGain();
+    gain.gain.value = 0;
+    const pan = panner(a.ctx, 3);
+    const e = a.ctx.createGain();
+    e.gain.value = 0.12;
+    src.connect(gain).connect(pan);
+    pan.connect(a.mix);
+    pan.connect(e).connect(a.send);
+    // Each starts at a different point of the loop, so no two sound in step.
+    src.start(0, (i * 0.37) % 1);
+    pool.push({ src, gain, pan, id: null, dist: 0, at: 0 });
+  }
+  pools[kind] = pool;
+  return pool;
+}
+
+/** The engines nearest the listener get the voices; each sounds from its vehicle, faster and
+ * louder the harder it goes, its pitch bent as it comes and goes. A few times a second. */
+export function setVehicles(list: Heard[]) {
+  const a = out();
+  if (!a) return;
+  const now = a.ctx.currentTime;
+  for (const kind of Object.keys(ENGINES) as EngineKind[]) {
+    const pool = poolOf(kind, a);
+    const near = list
+      .filter((v) => v.kind === kind)
+      .map((v) => ({ v, d: Math.hypot(v.x - ear.x, v.z - ear.z) }))
+      .filter((n) => n.d < 60)
+      .sort((p, q) => p.d - q.d)
+      .slice(0, pool.length);
+    for (const voice of pool) if (voice.id !== null && !near.some((n) => n.v.id === voice.id)) voice.id = null;
+    for (const n of near) {
+      if (pool.some((voice) => voice.id === n.v.id)) continue;
+      const free = pool.find((voice) => voice.id === null);
+      if (!free) continue;
+      free.id = n.v.id;
+      free.dist = n.d;
+      free.at = now;
+      setPos(free.pan, n.v.x, 0.8, n.v.z);
+    }
+    for (const voice of pool) {
+      const n = near.find((m) => m.v.id === voice.id);
+      if (!n) {
+        voice.gain.gain.setTargetAtTime(0, now, 0.15);
+        continue;
+      }
+      setPos(voice.pan, n.v.x, 0.8, n.v.z, now);
+      // Doppler: closing in, a little higher; drawing away, lower.
+      const dt = Math.max(0.03, now - voice.at);
+      const closing = (voice.dist - n.d) / dt;
+      voice.dist = n.d;
+      voice.at = now;
+      const doppler = Math.min(1.08, Math.max(0.92, 343 / (343 - closing)));
+      voice.src.playbackRate.setTargetAtTime((0.82 + n.v.pace * 0.5) * doppler, now, 0.12);
+      voice.gain.gain.setTargetAtTime(ENGINES[kind].gain * (0.55 + 0.45 * n.v.pace), now, 0.15);
+    }
   }
 }
 
-/** A looping buffer of noise, for rain and the city's hum. */
-/**
- * A CNG's squeeze-bulb horn: a reedy sawtooth that starts sharp and sags as the bulb empties,
- * through a narrow nasal band, with a breath of air.
- */
-function bulbHorn(start: number, gain: number) {
-  const a = out();
-  if (!a || muted || a.ctx.state !== "running") return;
-  const t = a.ctx.currentTime + start;
-  const o = a.ctx.createOscillator();
-  o.type = "sawtooth";
-  o.frequency.setValueAtTime(520, t);
-  o.frequency.linearRampToValueAtTime(470, t + 0.05);
-  o.frequency.exponentialRampToValueAtTime(380, t + 0.17);
-  const band = a.ctx.createBiquadFilter();
-  band.type = "bandpass";
-  band.frequency.value = 1250;
-  band.Q.value = 2.2;
-  const g = a.ctx.createGain();
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(gain, t + 0.015);
-  g.gain.setValueAtTime(gain, t + 0.12);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
-  o.connect(band).connect(g).connect(a.master);
-  o.start(t);
-  o.stop(t + 0.22);
-}
+// ---------------------------------------------------------------------------------------------
+// Loops that are not anywhere in particular: the city's roar, the rain, the rickshaw itself
 
-function noiseBuffer(c: AudioContext) {
+function noiseBuffer(c: BaseAudioContext) {
   const b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
   const d = b.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   return b;
 }
 
-type LoopName = "rain" | "city" | "engine" | "chain" | "murmur";
-const loops: Partial<Record<LoopName, GainNode>> = {};
-const sources: Partial<Record<LoopName, AudioBufferSourceNode>> = {};
-
-function loop(
-  name: LoopName,
-  on: boolean,
-  level: number,
-  shape: (c: AudioContext, src: AudioNode) => AudioNode,
-  buffer: (c: AudioContext) => AudioBuffer = noiseBuffer,
-  ease = 0.6,
-) {
-  const a = out();
-  if (!a) return;
-  if (!loops[name]) {
-    const src = a.ctx.createBufferSource();
-    src.buffer = buffer(a.ctx);
-    src.loop = true;
-    sources[name] = src;
-    const g = a.ctx.createGain();
-    g.gain.value = 0;
-    shape(a.ctx, src).connect(g).connect(a.master);
-    src.start();
-    loops[name] = g;
-  }
-  loops[name]!.gain.setTargetAtTime(on ? level : 0, a.ctx.currentTime, ease);
-}
-
-/**
- * A second of a two-stroke engine at idle, as a CNG's: a quick, uneven train of rattly
- * explosions, each a thump with a burst of noise on top.
- */
-function engineBuffer(c: AudioContext) {
-  const len = c.sampleRate;
-  const b = c.createBuffer(1, len, c.sampleRate);
+/** Brown noise: the deep, slow rumble of a city's traffic far away. Its drift is taken out so the
+ * end meets the start, and the loop never clicks. */
+function brownBuffer(c: BaseAudioContext) {
+  const b = c.createBuffer(1, c.sampleRate * 3, c.sampleRate);
   const d = b.getChannelData(0);
-  let t = 0;
-  let seed = 7;
-  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  while (t < len) {
-    const period = c.sampleRate / (31 + rand() * 6);
-    for (let i = 0; i < period * 0.8 && t + i < len; i++) {
-      const k = i / c.sampleRate;
-      const env = Math.exp(-k * 60);
-      d[t + i] += (Math.sin(2 * Math.PI * 85 * k) * 0.8 + (rand() * 2 - 1) * 0.55) * env;
-    }
-    t += Math.round(period);
+  let last = 0;
+  for (let i = 0; i < d.length; i++) {
+    last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+    d[i] = last * 3.5;
   }
+  const drift = d[d.length - 1] - d[0];
+  for (let i = 0; i < d.length; i++) d[i] -= (drift * i) / (d.length - 1);
   return b;
 }
 
 /** A rickshaw's chain and wheels going round: soft, slightly uneven ticks. */
-function chainBuffer(c: AudioContext) {
+function chainBuffer(c: BaseAudioContext) {
   const len = c.sampleRate;
   const b = c.createBuffer(1, len, c.sampleRate);
   const d = b.getChannelData(0);
@@ -215,22 +413,28 @@ function chainBuffer(c: AudioContext) {
   return b;
 }
 
-/**
- * How loud the nearest CNG engines are (0 to 1) and how hard they are working: set by the
- * traffic every few frames.
- */
-export function setEngines(level: number, revs: number) {
-  loop("engine", level > 0.01, Math.min(1, level) * 0.11, (c, src) => {
-    const f = c.createBiquadFilter();
-    f.type = "lowpass";
-    f.frequency.value = 1400;
-    return src.connect(f);
-  }, engineBuffer, 0.25);
-  const s = sources.engine;
-  if (s && ctx) s.playbackRate.setTargetAtTime(0.85 + Math.min(1, revs) * 0.6, ctx.currentTime, 0.3);
+type LoopName = "rain" | "city" | "roar" | "chain" | "road" | "murmur";
+const loops: Partial<Record<LoopName, GainNode>> = {};
+const sources: Partial<Record<LoopName, AudioBufferSourceNode>> = {};
+let murmurPan: PannerNode | null = null;
+
+function loop(name: LoopName, on: boolean, level: number, shape: (c: AudioContext, src: AudioNode) => AudioNode, buffer: (c: AudioContext) => AudioBuffer = noiseBuffer, ease = 0.6) {
+  if (!ctx || !mix) return;
+  if (!loops[name]) {
+    const src = ctx.createBufferSource();
+    src.buffer = buffer(ctx);
+    src.loop = true;
+    sources[name] = src;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    shape(ctx, src).connect(g).connect(mix);
+    src.start();
+    loops[name] = g;
+  }
+  loops[name]!.gain.setTargetAtTime(on ? level : 0, ctx.currentTime, ease);
 }
 
-/** The rickshaw's own chain ticking, faster and louder with speed (metres a second). */
+/** The rickshaw's own chain ticking and its tyres on the road, faster and louder with speed. */
 export function setChain(speed: number) {
   const k = Math.min(1, Math.abs(speed) / 9);
   loop("chain", k > 0.03, 0.05 * Math.sqrt(k), (c, src) => {
@@ -241,25 +445,35 @@ export function setChain(speed: number) {
   }, chainBuffer, 0.15);
   const s = sources.chain;
   if (s && ctx) s.playbackRate.setTargetAtTime(0.4 + k * 1.6, ctx.currentTime, 0.2);
+  loop("road", k > 0.03, 0.06 * k, (c, src) => {
+    const f = c.createBiquadFilter();
+    f.type = "lowpass";
+    f.frequency.value = 380;
+    return src.connect(f);
+  }, brownBuffer, 0.25);
 }
 
-/** Voices near busy shops: a murmur that rises as the rickshaw comes close (0 to 1). */
-export function setMurmur(level: number) {
-  loop("murmur", level > 0.02, Math.min(1, level) * 0.045, (c, src) => {
-    const f = c.createBiquadFilter();
-    f.type = "bandpass";
-    f.frequency.value = 620;
-    f.Q.value = 0.9;
-    // Speech comes and goes: a slow wobble on the level.
-    const wobble = c.createGain();
-    const lfo = c.createOscillator();
-    const depth = c.createGain();
-    lfo.frequency.value = 2.7;
-    depth.gain.value = 0.45;
-    lfo.connect(depth).connect(wobble.gain);
-    lfo.start();
-    return src.connect(f).connect(wobble);
-  }, noiseBuffer, 0.5);
+/** People talking at the busy shop at (x, z), as loud as `level` (0 to 1): from there. */
+export function setMurmurAt(x: number, z: number, level: number) {
+  if (!ctx || !mix || !send) return;
+  if (!loops.murmur) {
+    const src = ctx.createBufferSource();
+    src.buffer = buf("babble", S.babbleBuffer) ?? null;
+    src.loop = true;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    murmurPan = panner(ctx, 4);
+    const e = ctx.createGain();
+    e.gain.value = 0.25;
+    src.connect(g).connect(murmurPan);
+    murmurPan.connect(mix);
+    murmurPan.connect(e).connect(send);
+    src.start();
+    loops.murmur = g;
+    sources.murmur = src;
+  }
+  if (murmurPan) setPos(murmurPan, x, 1.5, z, ctx.currentTime);
+  loops.murmur.gain.setTargetAtTime(Math.min(1, level) * 0.55, ctx.currentTime, 0.5);
 }
 
 /** Rain on the street: hiss with a little low patter. */
@@ -274,38 +488,67 @@ export function setRainSound(on: boolean) {
 }
 
 let distant: ReturnType<typeof setTimeout> | null = null;
+let dogs: ReturnType<typeof setTimeout> | null = null;
 
-/** The city far off: a low rumble, and now and then a horn somewhere. */
+/** Somewhere off in the city, `near` to `far` metres away in any direction. */
+function around(near: number, far: number) {
+  const a = Math.random() * Math.PI * 2;
+  const r = near + Math.random() * (far - near);
+  return { x: ear.x + Math.cos(a) * r, z: ear.z + Math.sin(a) * r };
+}
+
+/** The city all round: a low roar, and honking from every side (Dhaka never stops honking), a
+ * rickshaw's bell, now and then a dog. */
 export function setCitySound(on: boolean) {
-  loop("city", on, 0.05, (c, src) => {
+  loop("city", on, 0.07, (c, src) => {
     const f = c.createBiquadFilter();
     f.type = "lowpass";
-    f.frequency.value = 220;
+    f.frequency.value = 200;
+    return src.connect(f);
+  }, brownBuffer);
+  loop("roar", on, 0.018, (c, src) => {
+    const f = c.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.value = 520;
+    f.Q.value = 0.6;
     return src.connect(f);
   });
-  if (distant) clearTimeout(distant);
+  for (const t of [distant, dogs]) if (t) clearTimeout(t);
   distant = null;
+  dogs = null;
   if (!on) return;
+  const honks: HornKind[] = ["car", "car", "bulb", "bulb", "bike", "bus", "musical", "truck", "car", "bike"];
   const next = () => {
-    // Somewhere out of sight: a horn, or another rickshaw's bell.
-    if (Math.random() < 0.4) farBell(0.25 + Math.random() * 0.35);
-    else {
-      const kinds = ["cng", "car", "truck", "cng"] as const;
-      horn(kinds[Math.floor(Math.random() * kinds.length)], 0.12 + Math.random() * 0.12);
-    }
-    distant = setTimeout(next, 3000 + Math.random() * 8000);
+    const p = around(45, 140);
+    if (Math.random() < 0.22) bellAt(p.x, p.z);
+    else hornAt(honks[Math.floor(Math.random() * honks.length)], p.x, p.z, 0.8);
+    distant = setTimeout(next, 900 + Math.random() * 3200);
   };
-  distant = setTimeout(next, 3000);
+  distant = setTimeout(next, 1500);
+  const dog = () => {
+    const p = around(35, 90);
+    barkAt(p.x, p.z);
+    dogs = setTimeout(dog, 22000 + Math.random() * 40000);
+  };
+  dogs = setTimeout(dog, 12000 + Math.random() * 15000);
 }
 
 /** Leaving the street: every sound stops at once and audio pauses until the next ride. */
 export function stopAll() {
-  if (distant) clearTimeout(distant);
+  for (const t of [distant, dogs]) if (t) clearTimeout(t);
   distant = null;
+  dogs = null;
   if (!ctx) return;
   for (const g of Object.values(loops)) {
     g?.gain.cancelScheduledValues(ctx.currentTime);
     g?.gain.setValueAtTime(0, ctx.currentTime);
+  }
+  for (const pool of Object.values(pools)) {
+    for (const v of pool ?? []) {
+      v.id = null;
+      v.gain.gain.cancelScheduledValues(ctx.currentTime);
+      v.gain.gain.setValueAtTime(0, ctx.currentTime);
+    }
   }
   void ctx.suspend();
 }
@@ -316,7 +559,13 @@ export function pauseAudio(paused: boolean) {
   void (paused ? ctx.suspend() : ctx.resume());
 }
 
-/** For test scripts: whether audio is running, and the loop levels. */
+/** For test scripts: whether audio is running, the loop levels, and which engines are heard. */
 export function audioState() {
-  return { state: ctx?.state ?? "none", loops: Object.fromEntries(Object.entries(loops).map(([k, g]) => [k, g ? Number(g.gain.value.toFixed(3)) : 0])), distant: distant !== null };
+  return {
+    state: ctx?.state ?? "none",
+    loops: Object.fromEntries(Object.entries(loops).map(([k, g]) => [k, g ? Number(g.gain.value.toFixed(3)) : 0])),
+    engines: Object.fromEntries(Object.entries(pools).map(([k, pool]) => [k, (pool ?? []).filter((v) => v.id !== null).length])),
+    distant: distant !== null,
+    buffers: buffers.size,
+  };
 }
