@@ -487,7 +487,7 @@ function Dogs({ tier }: { tier: Tier }) {
 // Children: the Rocketbox boy and girl, moved by the grown-ups' clips (renamed for their bones,
 // the root's movement scaled to their size).
 
-function useKids(adults: Assets): Assets {
+export function useKids(adults: Assets): Assets {
   const [boy, girl] = useLoader(GLTFLoader, ["/models/person-cm01.glb", "/models/person-cf01.glb"], withMeshopt);
   return useMemo(() => {
     const rootY = (g: THREE.Object3D, name: string) => g.getObjectByName(name)?.position.length() ?? 1;

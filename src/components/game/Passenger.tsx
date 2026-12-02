@@ -99,13 +99,22 @@ function refused(dialog: Dialog, trip: Trip, line: Line) {
   if (trip.borrowed !== undefined) giveBack(trip.borrowed);
 }
 
-/** An answer chosen in the conversation (a button, or the keys 1 to 3, or Esc for "no"). */
+/** Conversations started by someone else (Encounters.tsx): their steps begin "<name>:", and their
+ * answers go to the handler registered under that name. */
+export const conversations: Record<string, (id: string, d: Dialog) => void> = {};
+
+/** An answer chosen in the conversation (a button, or the keys 1 to 4, or Esc for "no"). */
 export function choose(id: string) {
   const ui = getUi();
   const d = ui.dialog;
   const trip = ui.trip;
   if (!d) return;
   if (d.step === "done") return;
+  const other = conversations[d.step.split(":")[0]];
+  if (d.step.includes(":") && other) {
+    other(id, d);
+    return;
+  }
   if (d.step === "arrive") {
     finish(d, them("আল্লাহ হাফেজ।", "Goodbye."), undefined);
     return;

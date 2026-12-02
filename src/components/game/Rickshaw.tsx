@@ -7,7 +7,8 @@ import * as THREE from "three";
 import { ContactShadow, RealRickshaw, WHEEL_RADIUS } from "./Models";
 import { LightPool } from "./Bits";
 import { initialTier, settingsFor } from "./quality";
-import { photo, rider } from "./state";
+import { GARLAND, garland } from "./Encounters";
+import { getUi, photo, rider } from "./state";
 import { checksTexture, glowTexture, rickshawArtTexture } from "./textures";
 
 const WHEEL = 0.36;
@@ -139,6 +140,7 @@ export default function Rickshaw() {
   const body = useRef<THREE.Group>(null);
   const spin = useRef(0);
   const lamp = useRef<THREE.SpotLight>(null);
+  const flowers = useRef<THREE.Mesh>(null);
   const target = useMemo(() => new THREE.Object3D(), []);
   const glow = useMemo(() => glowTexture("#fff1c2"), []);
   const art = useMemo(() => rickshawArtTexture(), []);
@@ -157,6 +159,7 @@ export default function Rickshaw() {
     spin.current = photo.on && photo.spin !== null ? photo.spin : spin.current + (rider.speed * dt) / WHEEL_RADIUS;
     const t = clock.elapsedTime;
     const ringing = t - rider.bellAt < 0.45;
+    if (flowers.current) flowers.current.visible = getUi().garland;
     if (body.current) {
       body.current.position.y = Math.abs(Math.sin(spin.current * 0.5)) * 0.015 * Math.min(1, Math.abs(rider.speed) / 4) + (ringing ? Math.sin((t - rider.bellAt) * 40) * 0.03 : 0);
       body.current.rotation.z = THREE.MathUtils.lerp(body.current.rotation.z, -rider.lean * 0.05, 0.1);
@@ -171,6 +174,8 @@ export default function Rickshaw() {
         <Suspense fallback={<DrawnRickshaw spin={spin} />}>
           <RealRickshaw spin={spin} />
         </Suspense>
+        {/* A garland bought from a girl on the street, hanging from the handlebar. */}
+        <mesh ref={flowers} geometry={garland()} material={GARLAND.material} position={[0, 0.98, 0.6]} visible={false} />
         {/* A small lamp on the front fork, as many rickshaws carry at night. */}
         <mesh position={[0, 0.9, 0.86]}>
           <sphereGeometry args={[0.035, 10, 8]} />

@@ -105,7 +105,7 @@ export default function Game({ onReady, onSite }: { onReady: () => void; onSite:
       if (e.code === "KeyH") ringBell();
       // In a conversation: 1 to 3 answer, Esc says no.
       if (ui.dialog) {
-        const i = ["Digit1", "Digit2", "Digit3", "Numpad1", "Numpad2", "Numpad3"].indexOf(e.code) % 3;
+        const i = ["Digit1", "Digit2", "Digit3", "Digit4", "Numpad1", "Numpad2", "Numpad3", "Numpad4"].indexOf(e.code) % 4;
         const option = ui.dialog.options[i];
         if (i >= 0 && option && !e.repeat) choose(option.id);
         if (e.code === "Escape") choose("no");

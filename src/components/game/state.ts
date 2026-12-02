@@ -119,6 +119,8 @@ type UiState = Progress & {
   dialog: Dialog | null;
   /** Someone close enough to ask for a ride (what to call them), when the rickshaw is free. */
   ask: string | null;
+  /** A flower garland bought from a girl on the street, hung on the handlebar. */
+  garland: boolean;
 };
 
 const STORAGE = "nightride:v1";
@@ -143,7 +145,7 @@ function load(): Progress {
   return { found: [], fireflies: [], achievements: [], earned: 0, rides: 0 };
 }
 
-let state: UiState = { ...load(), started: false, near: null, open: null, toast: null, sound: true, rain: false, trip: null, paid: null, dialog: null, ask: null };
+let state: UiState = { ...load(), started: false, near: null, open: null, toast: null, sound: true, rain: false, trip: null, paid: null, dialog: null, ask: null, garland: false };
 const listeners = new Set<() => void>();
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 const queue: Achievement[] = [];
@@ -227,6 +229,13 @@ export function catchFirefly(i: number) {
   emit();
   if (state.fireflies.length >= FIREFLIES.length) unlock("fireflies");
   return true;
+}
+
+/** Money given away (to a beggar, for a garland): out of what the fares have earned. */
+export function spend(taka: number) {
+  state = { ...state, earned: Math.max(0, state.earned - taka) };
+  persist();
+  emit();
 }
 
 let paidTimer: ReturnType<typeof setTimeout> | undefined;
