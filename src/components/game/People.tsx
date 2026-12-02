@@ -167,20 +167,50 @@ export function lookFor(who: Who, n: number): Look {
 }
 
 /**
+ * Someone coming or going fades like a screen door: fewer and fewer of their pixels are drawn, in
+ * a fixed 4 x 4 pattern, until none are (`uFade` from 1 to 0). No see-through sorting, no popping.
+ */
+function withDissolve(fragmentShader: string) {
+  return fragmentShader
+    .replace("#include <common>", "#include <common>\nuniform float uFade;")
+    .replace(
+      "#include <clipping_planes_fragment>",
+      `#include <clipping_planes_fragment>
+      {
+        const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+        ivec2 cell = ivec2(mod(gl_FragCoord.xy, 4.0));
+        if ((bayer[cell.x + cell.y * 4] + 0.5) / 16.0 > uFade) discard;
+      }`,
+    );
+}
+
+/** A copy of one of a person's other materials (hair, eyelashes) that fades with them. */
+function fading(m: THREE.Material, fade: { value: number }) {
+  const c = m.clone();
+  c.onBeforeCompile = (shader) => {
+    shader.uniforms.uFade = fade;
+    shader.fragmentShader = withDissolve(shader.fragmentShader);
+  };
+  c.customProgramCacheKey = () => "dhaka-fade";
+  return c;
+}
+
+/**
  * The body and head materials, changed in the shader: pixels that look like skin (warm, a little
  * saturated, not dark) are browned; the rest, the clothes, take the new colour with their own
- * shading. One shader for everyone; the colours are per person.
+ * shading. One shader for everyone; the colours (and how faded they are) are per person.
  */
-export function dressed(m: THREE.Material, look: Look) {
+export function dressed(m: THREE.Material, look: Look, fade = { value: 1 }) {
   const c = (m as THREE.MeshStandardMaterial).clone();
   const uniforms = {
     uSkin: { value: look.skin },
     uCloth: { value: look.cloth ?? new THREE.Color(1, 1, 1) },
     uClothMix: { value: look.cloth && /body/i.test(m.name) ? 0.82 : 0 },
+    uFade: fade,
   };
   c.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.fragmentShader = shader.fragmentShader
+    shader.fragmentShader = withDissolve(shader.fragmentShader)
       .replace("#include <common>", "#include <common>\nuniform vec3 uSkin;\nuniform vec3 uCloth;\nuniform float uClothMix;")
       .replace(
         "#include <map_fragment>",
@@ -297,6 +327,21 @@ class Person {
   dirty = true;
   /** Their place on the street, if they have one. */
   street: StreetPerson | null = null;
+  /** How much of them is drawn (0 to 1), shared by all their materials; and where it is heading
+   * when they come or go (`fadeTo`), apart from fading out at the edge of sight. */
+  fadeU = { value: 1 };
+  fade = 1;
+  fadeTo = 1;
+  /** What they wear (tupi, gamcha, orna): hidden once they are mostly faded. */
+  worn: THREE.Object3D[] = [];
+  /** Fade toward `fadeTo`, and out toward the edge of sight; draw them only while any of them shows. */
+  fadeBy(dt: number, distance: number) {
+    this.fade += Math.sign(this.fadeTo - this.fade) * Math.min(Math.abs(this.fadeTo - this.fade), dt * 1.25);
+    const f = this.fade * THREE.MathUtils.clamp((viewDistance() - distance) / 9, 0, 1);
+    this.fadeU.value = f;
+    for (const w of this.worn) w.visible = f > 0.5;
+    return f > 0.01;
+  }
   /** Advance the animation: every frame up close, every second or fourth frame further off (with
    * the time saved up), and not at all, nor drawn, once out of sight down the street. Someone who
    * stands still and was not animated this frame keeps last frame's bones: three.js is told not to
@@ -304,7 +349,7 @@ class Person {
   tick(dt: number, moving = false) {
     this.owed = Math.min(this.owed + dt, 1);
     const d = Math.hypot(this.root.position.x - rider.x, this.root.position.z - rider.z);
-    const visible = d < viewDistance();
+    const visible = this.fadeBy(dt, d);
     this.root.visible = visible;
     let animated = false;
     if (visible) {
@@ -326,9 +371,8 @@ class Person {
     // material: wrapped in a list, three.js would not draw it.
     const own = new Map<THREE.Material, THREE.Material>();
     const dye = (m: THREE.Material) => {
-      if (!/body|head/i.test(m.name)) return m;
       let c = own.get(m);
-      if (!c) own.set(m, (c = dressed(m, look)));
+      if (!c) own.set(m, (c = /body|head/i.test(m.name) ? dressed(m, look, this.fadeU) : fading(m, this.fadeU)));
       return c;
     };
     body.traverse((o) => {
@@ -351,6 +395,9 @@ class Person {
       };
     }
     accessorise(body, look);
+    body.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && !(o as THREE.SkinnedMesh).isSkinnedMesh) this.worn.push(o);
+    });
     this.root.add(body);
     this.mixer = new THREE.AnimationMixer(body);
     for (const clip of assets.clips[who[0] as "m" | "f"]) this.actions.set(clip.name as Clip, this.mixer.clipAction(clip));
@@ -644,7 +691,43 @@ type Ride = {
   side: number;
   from: THREE.Vector3;
   to: THREE.Vector3;
+  /** Passengers who have got down and are walking away (into the shop, or off along the street),
+   * fading out as they go; and people from the street waiting to be back where they were, which
+   * happens out of sight. */
+  exits: Exit[];
+  returning: { index: number; since: number }[];
 };
+
+type Exit = { person: Person; route: { x: number; z: number }[]; step: number; t: number; borrowed?: number; at?: { x: number; z: number }; blocked?: number };
+
+/**
+ * Where someone walks after getting down: through the door of the shop they came to (on the way in
+ * they fade), or, if they did not go (or came to the pond or the tree), off along the street.
+ */
+function exitRoute(trip: Trip, from: THREE.Vector3) {
+  const goal = trip.leaveTo ?? { x: trip.at.x, z: trip.at.z };
+  const place = PLACES.find((q) => q.slug === trip.to);
+  if (place && place.kind !== "pond" && place.kind !== "tree") {
+    const door = { x: place.x + Math.sin(place.facing) * (place.d / 2 + 0.5), z: place.z + Math.cos(place.facing) * (place.d / 2 + 0.5) };
+    if (Math.hypot(goal.x - door.x, goal.z - door.z) < 0.5) {
+      return [goal, { x: goal.x - Math.sin(place.facing) * 2.2, z: goal.z - Math.cos(place.facing) * 2.2 }];
+    }
+  }
+  // Away from the rickshaw, then on in the same direction.
+  let dx = goal.x - from.x;
+  let dz = goal.z - from.z;
+  if (Math.hypot(dx, dz) < 0.5 || (place && (place.kind === "pond" || place.kind === "tree"))) {
+    dx = from.x - rider.x;
+    dz = from.z - rider.z;
+  }
+  const n = Math.hypot(dx, dz) || 1;
+  const first = place && (place.kind === "pond" || place.kind === "tree") ? { x: from.x + (dx / n) * 3, z: from.z + (dz / n) * 3 } : goal;
+  const free = pushOut(first.x, first.z, 0.3, SOLIDS);
+  return [free, pushOut(free.x + (dx / n) * 9, free.z + (dz / n) * 9, 0.3, SOLIDS)];
+}
+
+const toThing = new THREE.Vector3();
+const looking = new THREE.Vector3();
 
 const tmpA = new THREE.Vector3();
 const ease = (k: number) => k * k * (3 - 2 * k);
@@ -692,7 +775,7 @@ export function PassengerPerson() {
   const taka = useMemo(() => glyphTexture("৳", "#ffcf6e", "#00000000", 256), []);
   const glow = useMemo(() => glowTexture("#ffcf6e"), []);
   const beam = useMemo(() => beamTexture(), []);
-  const state = useRef<Ride>({ people: [], trip: null, person: null, own: true, phase: null, t: 0, climb: -1, side: -1, from: new THREE.Vector3(), to: new THREE.Vector3() });
+  const state = useRef<Ride>({ people: [], trip: null, person: null, own: true, phase: null, t: 0, climb: -1, side: -1, from: new THREE.Vector3(), to: new THREE.Vector3(), exits: [], returning: [] });
 
   useLayoutEffect(() => {
     const g = group.current;
@@ -711,11 +794,59 @@ export function PassengerPerson() {
     };
   }, [assets]);
 
-  useFrame(({ clock }, rawDt) => {
+  useFrame(({ clock, camera }, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
     const trip = getUi().trip;
     const s = state.current;
     const t = clock.elapsedTime;
+
+    // Those who got down walk on, fading as they go through the door (or down the street).
+    for (let i = s.exits.length - 1; i >= 0; i--) {
+      const e = s.exits[i];
+      const p = e.person;
+      e.t += dt;
+      const target = e.route[e.step];
+      if (target && walkTo(p, target.x, target.z, dt)) e.step += 1;
+      // Round benches and counters, not through them; someone who cannot get on, goes.
+      const before = e.at ?? { x: p.root.position.x, z: p.root.position.z };
+      const free = pushOut(p.root.position.x, p.root.position.z, 0.3, SOLIDS);
+      p.root.position.x = free.x;
+      p.root.position.z = free.z;
+      e.blocked = Math.hypot(free.x - before.x, free.z - before.z) < dt * 0.3 ? (e.blocked ?? 0) + dt : 0;
+      e.at = free;
+      if (e.step >= e.route.length) p.play("idle", 0.3);
+      // On the last stretch (or after long enough, or stuck), they go.
+      p.fadeTo = e.step >= e.route.length - 1 || e.t > 12 || (e.blocked ?? 0) > 1 ? 0 : 1;
+      const shown = p.fadeBy(dt, Math.hypot(p.root.position.x - rider.x, p.root.position.z - rider.z));
+      p.root.visible = shown;
+      p.root.matrixWorldAutoUpdate = shown;
+      p.dirty = shown;
+      if (shown) p.mixer.update(dt);
+      if (p.fade > 0.01) continue;
+      s.exits.splice(i, 1);
+      p.fade = 1;
+      p.fadeTo = 1;
+      p.fadeU.value = 1;
+      if (e.borrowed !== undefined) s.returning.push({ index: e.borrowed, since: t });
+    }
+    // Someone from the street is back at their stall or bench only where no one is looking.
+    for (let i = s.returning.length - 1; i >= 0; i--) {
+      const r = s.returning[i];
+      const home = STREET[r.index]?.home;
+      if (!home) {
+        s.returning.splice(i, 1);
+        continue;
+      }
+      camera.getWorldDirection(looking);
+      toThing.set(home.x - camera.position.x, 0, home.z - camera.position.z);
+      const unseen = toThing.length() > 30 || toThing.dot(looking) < 0;
+      if (!unseen && t - r.since < 60) continue;
+      s.returning.splice(i, 1);
+      const person = STREET[r.index].person;
+      giveBack(r.index);
+      person.fade = 0;
+      person.fadeTo = 1;
+    }
 
     // A different passenger: a new waiting person (never the same body twice running), or someone
     // from the street.
@@ -731,7 +862,7 @@ export function PassengerPerson() {
         s.person = STREET[trip.borrowed]?.person ?? null;
         s.own = false;
       } else if (trip) {
-        const others = s.people.filter((q) => q !== before);
+        const others = s.people.filter((q) => q !== before && !s.exits.some((e) => e.person === q));
         s.person = others[Math.floor(Math.random() * others.length)] ?? s.people[0] ?? null;
         s.own = true;
         if (s.person) {
@@ -825,18 +956,11 @@ export function PassengerPerson() {
         p.root.position.y = s.from.y * (1 - k);
         p.play("idle", 0.3);
       } else {
-        // Then off on foot, to the door (or away along the footpath).
-        const goal = trip.leaveTo ?? { x: trip.at.x, z: trip.at.z };
-        const there = walkTo(p, goal.x, goal.z, dt);
-        if (there || s.t > 7) {
-          if (s.own) {
-            p.root.visible = false;
-            p.root.matrixWorldAutoUpdate = false;
-          } else if (trip.borrowed !== undefined) giveBack(trip.borrowed);
-          s.person = null;
-          setUi({ trip: null });
-          return;
-        }
+        // Down: the ride is over. They walk on by themselves, to the door (or away along the street).
+        s.exits.push({ person: p, route: exitRoute(trip, p.root.position), step: 0, t: 0, borrowed: s.own ? undefined : trip.borrowed });
+        s.person = null;
+        setUi({ trip: null });
+        return;
       }
     }
     p.mixer.update(dt);
