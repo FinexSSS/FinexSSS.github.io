@@ -22,7 +22,7 @@ import { glowTexture, glyphTexture, seeded } from "./textures";
 import { type PlaceKind, PLACES, POND, RING, SHOP, STALL, VENDORS } from "./world";
 
 export const PEOPLE = ["m15", "f06", "m17", "m04", "f11", "m05", "f10", "f16", "m08"] as const;
-type Who = (typeof PEOPLE)[number];
+export type Who = (typeof PEOPLE)[number];
 type Clip = "walk" | "idle" | "wave" | "sit" | "phone" | "drink" | "talk" | "work" | "worktable";
 
 const withMeshopt = (loader: GLTFLoader) => {
@@ -35,14 +35,14 @@ const MID_CAST: readonly Who[] = PEOPLE.slice(0, 6);
 /** How many different people this device loads: all nine on strong devices (with the two women
  * in burqas and the man in an office shirt), six on most, three on weak ones. The lists are fixed,
  * so loading and building them happens once. */
-const cast = (): readonly Who[] => (initialTier() === "high" ? PEOPLE : settingsFor(initialTier()).lightModels ? LIGHT_CAST : MID_CAST);
+export const cast = (): readonly Who[] => (initialTier() === "high" ? PEOPLE : settingsFor(initialTier()).lightModels ? LIGHT_CAST : MID_CAST);
 
 /** Bodies of people the rickshaw bumps into, refreshed every frame. */
 export const PEOPLE_BODIES: { x: number; z: number; r: number }[] = [];
 
-type Assets = { bodies: Record<string, GLTF>; clips: Record<"m" | "f", THREE.AnimationClip[]> };
+export type Assets = { bodies: Record<string, GLTF>; clips: Record<"m" | "f", THREE.AnimationClip[]> };
 
-function useAssets(): Assets {
+export function useAssets(): Assets {
   const who = cast();
   const loaded = useLoader(
     GLTFLoader,
@@ -126,7 +126,7 @@ function sameBinding(a: THREE.Skeleton, b: THREE.Skeleton) {
  * How someone looks: skin browned to a Bangladeshi tone, clothes recoloured (or left as they are),
  * and maybe a tupi, a gamcha over the shoulder, or an orna.
  */
-type Look = { skin: THREE.Color; cloth: THREE.Color | null; tupi: boolean; gamcha: string | null; orna: string | null };
+export type Look = { skin: THREE.Color; cloth: THREE.Color | null; tupi: boolean; gamcha: string | null; orna: string | null };
 
 /** How much each body's skin is darkened (the Rocketbox faces are mostly pale). */
 const SKIN: Record<string, [number, number, number]> = {
@@ -147,7 +147,7 @@ const WOMEN = ["#e05a8a", "#8a1e3c", "#2aa198", "#e8b923", "#3f8f4a", "#7b4fa0",
 const GAMCHA = ["#c62828", "#2e7d32", "#1565c0"];
 
 /** A look for the `n`th person of body `who`: varied, but the same every visit. */
-function lookFor(who: Who, n: number): Look {
+export function lookFor(who: Who, n: number): Look {
   const rand = seeded(who.charCodeAt(1) * 31 + who.charCodeAt(2) * 7 + n * 101);
   const male = who[0] === "m";
   const [r, g, b] = SKIN[who] ?? [0.85, 0.74, 0.64];
@@ -171,7 +171,7 @@ function lookFor(who: Who, n: number): Look {
  * saturated, not dark) are browned; the rest, the clothes, take the new colour with their own
  * shading. One shader for everyone; the colours are per person.
  */
-function dressed(m: THREE.Material, look: Look) {
+export function dressed(m: THREE.Material, look: Look) {
   const c = (m as THREE.MeshStandardMaterial).clone();
   const uniforms = {
     uSkin: { value: look.skin },
@@ -227,7 +227,7 @@ function checkTexture(colour: string) {
   return t;
 }
 
-const ACCESSORY = {
+export const ACCESSORY = {
   cap: new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2),
   strip: new THREE.BoxGeometry(1, 1, 1),
   white: new THREE.MeshStandardMaterial({ color: "#f4f2ea", roughness: 0.9 }),
@@ -237,7 +237,7 @@ const ACCESSORY = {
  * Put a tupi on the head, a gamcha over the left shoulder, an orna round the neck: placed in the
  * body's rest pose in the street's own space, then fixed to the bone they move with.
  */
-function accessorise(body: THREE.Object3D, look: Look) {
+export function accessorise(body: THREE.Object3D, look: Look) {
   if (!look.tupi && !look.gamcha && !look.orna) return;
   body.updateWorldMatrix(true, true);
   const bone = (name: string) => body.getObjectByName(name);

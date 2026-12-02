@@ -502,8 +502,11 @@ function TrafficRickshaw() {
   );
 }
 
+/** Each car its own colour: the materials its paint is made of, by the meshes' or materials' names. */
+const PAINT: Partial<Record<Kind, RegExp>> = { corolla: /main_paint/i, hiace: /^paint$/i };
+
 /** A vehicle body: the real model with its lights and shadow. */
-export function VehicleBody({ kind }: { kind: Kind }) {
+export function VehicleBody({ kind, paint }: { kind: Kind; paint?: string }) {
   if (kind === "rickshaw") {
     return (
       <group>
@@ -513,12 +516,30 @@ export function VehicleBody({ kind }: { kind: Kind }) {
       </group>
     );
   }
-  return <CarBody kind={kind} />;
+  return <CarBody kind={kind} paint={paint} />;
 }
 
-function CarBody({ kind }: { kind: Exclude<Kind, "rickshaw"> }) {
+function CarBody({ kind, paint }: { kind: Exclude<Kind, "rickshaw">; paint?: string }) {
   const copy = useCopy(kind);
   const k = KINDS[kind];
+  useLayoutEffect(() => {
+    const re = PAINT[kind];
+    if (!paint || !re) return;
+    const own = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+    copy.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      const m = mesh.material as THREE.MeshStandardMaterial;
+      if (!mesh.isMesh || Array.isArray(m) || !(re.test(mesh.name) || re.test(m.name))) return;
+      let c = own.get(m);
+      if (!c) {
+        c = m.clone();
+        c.color.set(paint);
+        own.set(m, c);
+      }
+      mesh.material = c;
+    });
+    return () => own.forEach((m) => m.dispose());
+  }, [copy, kind, paint]);
   return (
     <group>
       <primitive object={copy} />
@@ -528,18 +549,18 @@ function CarBody({ kind }: { kind: Exclude<Kind, "rickshaw"> }) {
   );
 }
 
-export const FLEET: { kind: Kind; lane: 0 | 1; start: number; pace?: number }[] = [
+export const FLEET: { kind: Kind; lane: 0 | 1; start: number; pace?: number; paint?: string }[] = [
   { kind: "rickshaw", lane: 0, start: 0.12, pace: 0.42 },
   { kind: "rickshaw", lane: 1, start: 0.45, pace: 0.4 },
   { kind: "rickshaw", lane: 0, start: 0.72, pace: 0.45 },
   { kind: "cng", lane: 0, start: 0.02 },
-  { kind: "corolla", lane: 0, start: 0.2 },
+  { kind: "corolla", lane: 0, start: 0.2, paint: "#e9eaec" },
   { kind: "lorry", lane: 0, start: 0.44 },
   { kind: "cng", lane: 0, start: 0.63 },
-  { kind: "hiace", lane: 0, start: 0.81 },
+  { kind: "hiace", lane: 0, start: 0.81, paint: "#c9ccd0" },
   { kind: "truck", lane: 1, start: 0.1 },
   { kind: "cng", lane: 1, start: 0.34 },
-  { kind: "corolla", lane: 1, start: 0.56 },
+  { kind: "corolla", lane: 1, start: 0.56, paint: "#1b1d22" },
   { kind: "cng", lane: 1, start: 0.79 },
 ];
 export const KIND_SIZE = KINDS;

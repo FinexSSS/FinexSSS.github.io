@@ -7,6 +7,7 @@ import { Suspense, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 import { horn, ringFar, setChain, setEngines, setMurmur, thud } from "./audio";
+import { Crew, type CrewKind } from "./Crew";
 import { FirstModelsLoaded, FLEET, KIND_SIZE, moonlitReflections, NightReflections, PolesAndWires, VehicleBody } from "./Models";
 import { TripDirector, type TripEvents } from "./Passenger";
 import { Crowd, PassengerPerson, PEOPLE_BODIES } from "./People";
@@ -326,6 +327,10 @@ const HORN: Record<(typeof FLEET)[number]["kind"], "cng" | "car" | "truck"> = {
   rickshaw: "cng",
 };
 
+const MIRROR: [number, number, number] = [-1, 1, 1];
+/** Vehicles with someone at the wheel (a rickshaw's puller is part of it; the TATA's cab is opaque). */
+const CREWED: Partial<Record<(typeof FLEET)[number]["kind"], true>> = { cng: true, corolla: true, hiace: true, lorry: true };
+
 /** A green CNG drawn from boxes, shown until the real models arrive. */
 function BoxCng() {
   return (
@@ -420,10 +425,18 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
   return (
     <group>
       {fleet.map((v, i) => (
-        <group key={i} ref={(el) => void (cars.current[i] = el)}>
-          <Suspense fallback={<BoxCng />}>
-            <VehicleBody kind={v.kind} />
-          </Suspense>
+        <group key={i} ref={(el) => void (cars.current[i] = el)} name={`traffic-${v.kind}`}>
+          {/* The Corolla model is left-hand drive: mirrored, its wheel is on the right. */}
+          <group scale={v.kind === "corolla" ? MIRROR : undefined}>
+            <Suspense fallback={<BoxCng />}>
+              <VehicleBody kind={v.kind} paint={v.paint} />
+            </Suspense>
+            {v.kind in CREWED && (
+              <Suspense fallback={null}>
+                <Crew kind={v.kind as CrewKind} seed={i} />
+              </Suspense>
+            )}
+          </group>
           <LightPool x={0} z={KIND_SIZE[v.kind].l / 2 + 3.5} size={8} colour="#fff1c2" opacity={0.32} />
         </group>
       ))}
