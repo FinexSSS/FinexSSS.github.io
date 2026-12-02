@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
+import { Still } from "./Bits";
 import { addSolids, roadside } from "./solids";
 import { getUi } from "./state";
 import { fontFamilies, seeded } from "./textures";
@@ -421,7 +422,7 @@ export default function Road() {
     [atlas, kerbTex, breakerTex, sign, marks, geo, kerb, breakers, rubbish],
   );
   return (
-    <group>
+    <Still>
       <mesh geometry={kerb}>
         <meshStandardMaterial map={kerbTex} roughness={0.9} />
       </mesh>
@@ -444,6 +445,6 @@ export default function Road() {
         <planeGeometry args={[0.8, 0.4]} />
         <meshStandardMaterial map={sign} roughness={0.7} />
       </mesh>
-    </group>
+    </Still>
   );
 }

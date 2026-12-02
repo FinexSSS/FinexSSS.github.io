@@ -11,6 +11,18 @@ import { getUi, rider } from "./state";
 import { glowTexture } from "./textures";
 
 /** A soft pool of light on the ground. */
+/** Things that never move: their place is worked out once, not again every frame. */
+export function Still({ children }: { children: ReactNode }) {
+  const ref = useRef<THREE.Group>(null);
+  useLayoutEffect(() => {
+    const g = ref.current;
+    if (!g) return;
+    g.updateMatrixWorld(true);
+    g.matrixWorldAutoUpdate = false;
+  });
+  return <group ref={ref}>{children}</group>;
+}
+
 export function LightPool({
   x,
   z,

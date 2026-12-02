@@ -596,15 +596,15 @@ export const FLEET: { kind: Kind; lane: 0 | 1; start: number; min: Tier; pace?: 
   { kind: "corolla", lane: 0, start: 0.2, paint: "#e9eaec", min: "mid" },
   { kind: "bus", lane: 0, start: 0.31, pace: 0.9, livery: 0, min: "mid" },
   { kind: "lorry", lane: 0, start: 0.44, min: "high" },
-  { kind: "bike", lane: 0, start: 0.52, pace: 1.15, min: "mid" },
+  { kind: "bike", lane: 0, start: 0.52, pace: 1.15, min: "high" },
   { kind: "cng", lane: 0, start: 0.63, min: "mid" },
   { kind: "hiace", lane: 0, start: 0.81, paint: "#c9ccd0", min: "low" },
   { kind: "truck", lane: 1, start: 0.1, min: "high" },
   { kind: "bike", lane: 1, start: 0.22, pace: 1.2, min: "low" },
   { kind: "cng", lane: 1, start: 0.34, min: "low" },
-  { kind: "corolla", lane: 1, start: 0.56, paint: "#1b1d22", min: "mid" },
+  { kind: "corolla", lane: 1, start: 0.56, paint: "#1b1d22", min: "high" },
   { kind: "bike", lane: 1, start: 0.66, pace: 1.1, min: "high" },
-  { kind: "cng", lane: 1, start: 0.79, min: "low" },
+  { kind: "cng", lane: 1, start: 0.79, min: "high" },
   { kind: "bus", lane: 1, start: 0.91, pace: 0.9, livery: 1, min: "high" },
 ];
 export const KIND_SIZE = KINDS;

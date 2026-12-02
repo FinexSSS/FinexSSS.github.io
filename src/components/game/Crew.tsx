@@ -9,9 +9,11 @@
 
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 
 import { aim, reach } from "./Models";
+import { isPhone } from "./quality";
 import { ACCESSORY, type Assets, accessorise, cast, dressed, type Look, lookFor, useAssets, type Who } from "./People";
 import { seeded } from "./textures";
 
@@ -129,8 +131,10 @@ function bakeGeometry(mesh: THREE.SkinnedMesh) {
 const HELMET = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
 const HELMETS = ["#111317", "#b3121f", "#f2f2f2", "#1d3f8f"].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, metalness: 0.1 }));
 
-/** Geometry for the same body in the same pose is baked once, and shared. */
+/** Geometry for the same body in the same pose is baked once, and shared (and its pieces that
+ * share a material, merged once). */
 const BAKED = new Map<string, THREE.BufferGeometry[]>();
+const MERGED = new Map<string, THREE.BufferGeometry>();
 
 /** Put a body in a pose, then bake it (and whatever it wears) into still meshes. */
 function bake(assets: Assets, who: Who, pose: Pose, look: Look, helmetColour: number) {
@@ -217,11 +221,34 @@ function bake(assets: Assets, who: Who, pose: Pose, look: Look, helmetColour: nu
     if (!c) own.set(m, (c = dressed(m, look)));
     return c;
   };
+  // The body comes in several pieces; those sharing a material are drawn as one.
+  const byMaterial = new Map<THREE.Material, THREE.BufferGeometry[]>();
   skinned.forEach((m, k) => {
-    const mesh = new THREE.Mesh(geos[k], Array.isArray(m.material) ? m.material.map(dye) : dye(m.material));
-    mesh.matrixAutoUpdate = false;
-    out.add(mesh);
+    if (Array.isArray(m.material)) {
+      const mesh = new THREE.Mesh(geos[k], m.material.map(dye));
+      mesh.matrixAutoUpdate = false;
+      out.add(mesh);
+      return;
+    }
+    // Eyelashes and wisps of hair (see-through cards) cannot be seen in a vehicle on a phone's screen.
+    if (isPhone() && m.material.transparent) return;
+    const mat = dye(m.material);
+    byMaterial.set(mat, [...(byMaterial.get(mat) ?? []), geos[k]]);
   });
+  for (const [mat, list] of byMaterial) {
+    const mkey = `${key}|${list.map((g) => g.uuid).join(",")}`;
+    let geo = MERGED.get(mkey);
+    if (!geo && list.length > 1) {
+      // Pieces that cannot be merged (their attributes differ) are drawn one by one.
+      const merged = mergeGeometries(list);
+      if (merged) MERGED.set(mkey, (geo = merged));
+    }
+    for (const g of geo ? [geo] : list) {
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.matrixAutoUpdate = false;
+      out.add(mesh);
+    }
+  }
   for (const w of worn) {
     const mesh = new THREE.Mesh(w.geometry, w.material);
     w.matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale);
@@ -249,7 +276,8 @@ export function Crew({ kind, seed }: { kind: CrewKind; seed: number }) {
     const driver = pick(men);
     g.add(bake(assets, driver, seats.driver, lookFor(driver, 11 + seed), seed));
     for (const seat of seats.others) {
-      if (rand() > seat.chance) continue;
+      // On a phone only the driver (and a bus's helper) ride: each person is more to draw.
+      if (rand() > seat.chance || (isPhone() && kind !== "bus")) continue;
       const who = pick(seat.women ? all : men);
       // A woman pillion rides side-saddle; a man astride, behind the rider.
       const pose: Pose = kind === "bike" && who[0] === "m" ? { at: [0, 0.38, -0.55], feet: [[0.2, 0.42, -0.4], [-0.2, 0.42, -0.4]] } : seat;

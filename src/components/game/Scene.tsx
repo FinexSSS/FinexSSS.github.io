@@ -12,9 +12,9 @@ import { Crew, type CrewKind } from "./Crew";
 import { FirstModelsLoaded, FLEET, KIND_SIZE, moonlitReflections, NightReflections, PolesAndWires, VehicleBody } from "./Models";
 import { TripDirector, type TripEvents } from "./Passenger";
 import { Crowd, PassengerPerson, PEOPLE_BODIES } from "./People";
-import { LightPool } from "./Bits";
+import { LightPool, Still } from "./Bits";
 import { PlaceView } from "./Places";
-import { getTier, initialTier, settingsFor, stepDown, type Tier, useTier } from "./quality";
+import { getTier, initialTier, isPhone, settingsFor, stepDown, type Tier, useTier } from "./quality";
 import Festoons from "./Festoons";
 import Rain from "./Rain";
 import Road, { BREAKERS, roadOffset } from "./Road";
@@ -377,6 +377,8 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
   const path = useMemo(() => ringPath(2), []);
   const total = path.length * 2;
   const cars = useRef<(THREE.Group | null)[]>([]);
+  // The people in each vehicle: only drawn near the rickshaw (far off, they are a few pixels).
+  const crews = useRef<(THREE.Group | null)[]>([]);
   const sim = useRef(fleet.map((v) => ({ u: v.start, pace: 1, honked: -99 })));
   // Every vehicle's engine, gathered and passed to the sound a few times a second.
   const engines = useRef({ frame: 0 });
@@ -446,6 +448,8 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
       s[i].u = (((s[i].u + dir * lane.speed * (v.pace ?? 1) * s[i].pace * dt) % 1) + 1) % 1;
       g.position.set(px, 0, pz);
       g.rotation.y = heading;
+      const crew = crews.current[i];
+      if (crew) crew.visible = Math.hypot(dx, dz) < (isPhone() ? 42 : 65);
       const n = Math.max(1, Math.round(size.l / size.w));
       for (let j = 0; j < n; j++) {
         const at = ((j + 0.5) / n - 0.5) * (size.l - size.w * 0.6);
@@ -464,9 +468,11 @@ function Traffic({ fleet }: { fleet: typeof FLEET }) {
               <VehicleBody kind={v.kind} paint={v.paint} livery={v.livery} />
             </Suspense>
             {v.kind in CREWED && (
-              <Suspense fallback={null}>
-                <Crew kind={v.kind as CrewKind} seed={i} />
-              </Suspense>
+              <group ref={(el) => void (crews.current[i] = el)}>
+                <Suspense fallback={null}>
+                  <Crew kind={v.kind as CrewKind} seed={i} />
+                </Suspense>
+              </group>
             )}
           </group>
           <LightPool x={0} z={KIND_SIZE[v.kind].l / 2 + 3.5} size={8} colour="#fff1c2" opacity={0.32} />
@@ -1001,7 +1007,7 @@ function Skyline() {
     [textures, material, boardMaterial, boardGeometry],
   );
   return (
-    <group>
+    <Still>
       <instancedMesh ref={ref} args={[undefined, material, blocks.length]}>
         <boxGeometry args={[1, 1, 1]} />
       </instancedMesh>
@@ -1010,7 +1016,7 @@ function Skyline() {
         <meshStandardMaterial color="#1a1a1c" roughness={0.6} />
       </instancedMesh>
       <mesh ref={boards} geometry={boardGeometry} material={boardMaterial} />
-    </group>
+    </Still>
   );
 }
 

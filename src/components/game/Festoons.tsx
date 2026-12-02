@@ -11,6 +11,7 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
+import { Still } from "./Bits";
 import { addSolids, poleSpots } from "./solids";
 import { fontFamilies, glowTexture, seeded } from "./textures";
 import { PLACES, RING } from "./world";
@@ -223,7 +224,7 @@ export default function Festoons() {
     [lights, parts, banner, glow, material, cloth],
   );
   return (
-    <group>
+    <Still>
       <points geometry={lights} material={material} frustumCulled={false} />
       <mesh geometry={parts.cloth} material={cloth} />
       <mesh geometry={parts.ropes}>
@@ -232,6 +233,6 @@ export default function Festoons() {
       <mesh geometry={parts.bamboo}>
         <meshStandardMaterial color="#7d6c48" roughness={0.9} />
       </mesh>
-    </group>
+    </Still>
   );
 }
