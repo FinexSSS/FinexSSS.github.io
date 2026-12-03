@@ -24,7 +24,7 @@ import { type PlaceKind, PLACES, POND, RING, SHOP, STALL, VENDORS } from "./worl
 
 export const PEOPLE = ["m15", "f06", "m17", "m04", "f11", "m05", "f10", "f16", "m08"] as const;
 export type Who = (typeof PEOPLE)[number];
-export type Clip = "walk" | "idle" | "wave" | "sit" | "phone" | "drink" | "talk" | "work" | "worktable" | "clap" | "deny" | "sad" | "crouch" | "laugh" | "angry" | "cry";
+export type Clip = "walk" | "idle" | "wave" | "sit" | "phone" | "drink" | "talk" | "work" | "worktable" | "clap" | "deny" | "sad" | "crouch" | "laugh" | "angry" | "cry" | "run" | "umbrella";
 /** A body: one of the grown-ups, or a child (a boy, a girl; see Life.tsx). */
 export type Body = Who | "mk1" | "fk1";
 
@@ -539,6 +539,8 @@ export function loopOf(points: { x: number; z: number }[]) {
 export const POND_LOOP = loopOf(Array.from({ length: 96 }, (_, i) => ({ x: Math.cos((i / 96) * Math.PI * 2) * (POND.rx + 4), z: Math.sin((i / 96) * Math.PI * 2) * (POND.rz + 3.4) })));
 export const FOOTPATH = loopOf(roadside(1, RING.width / 2 + 0.75));
 export const WALK_SPEED = 1.35;
+/** How fast the run clip goes at its own pace (its stride: 1.85 m in 0.77 s, 1.89 m in 0.83 s). */
+export const RUN_SPEED = 2.35;
 
 /** Someone walking a loop, and how far into their next step they are (for the sound of it). */
 type Walker = { person: Person; loop: ReturnType<typeof loopOf>; d: number; dir: 1 | -1; speed: number; aside: number; stride: number; halt?: number };

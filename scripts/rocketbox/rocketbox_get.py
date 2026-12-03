@@ -37,6 +37,9 @@ ANIMS = {
     "f_talk": "all_animations_max_motextr_static/f_gestic_talk_neutral_01.max.fbx",
     "f_cry": "all_animations_max_motextr_static/f_idle_touch_face_01.max.fbx",
     "f_laugh": "all_animations_max_motextr_static/f_gestic_laugh_low.max.fbx",
+    # A jog, for running to shelter when it rains.
+    "m_run": "all_animations_max_motextr_xy/m_run_slow_01.max.fbx",
+    "f_run": "all_animations_max_motextr_xy/f_run_slow_01.max.fbx",
 }
 # Children: a boy and a girl.
 KIDS = ["Male_Child_01", "Female_Child_01"]
