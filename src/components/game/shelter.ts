@@ -163,3 +163,19 @@ export function routeTo(x: number, z: number, s: Shelter) {
   route.push({ x: s.x, z: s.z });
   return route;
 }
+
+/** How far each vendor's goods are under their plastic sheet (0 to 1): thrown over before they run
+ * for cover, taken off when they are back (People.tsx and Life.tsx move it, the stalls show it). */
+export const COVERS = { pitha: 0, fuchka: 0, jhalmuri: 0, van: 0 };
+export type Cover = keyof typeof COVERS;
+
+/** How much each vendor's fire or lamp burns (0 out, 1 alight): out in the rain, quickly; caught
+ * again slowly once it has stopped and their goods are uncovered. */
+export const FLAMES = { pitha: 1, fuchka: 1, jhalmuri: 1, van: 1 };
+
+export function stepFlames(dt: number, raining: boolean) {
+  for (const k of Object.keys(FLAMES) as Cover[]) {
+    const want = !raining && COVERS[k] < 0.05 ? 1 : 0;
+    FLAMES[k] += Math.sign(want - FLAMES[k]) * Math.min(Math.abs(want - FLAMES[k]), dt / (want ? 4 : 2.5));
+  }
+}

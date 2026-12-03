@@ -17,6 +17,7 @@ import { stepAt, voiceAt } from "./audio";
 import { ContactShadow, reach, singlePass } from "./Models";
 import { accentOf } from "./Places";
 import { initialTier, isPhone, settingsFor, type Tier } from "./quality";
+import { claimShelter, type Cover, covered, COVERS, releaseShelter, routeTo, type Shelter } from "./shelter";
 import { pushOut, roadside, SOLIDS } from "./solids";
 import { getUi, rider, say, setUi, type Trip } from "./state";
 import { glowTexture, glyphTexture, seeded } from "./textures";
@@ -558,12 +559,14 @@ function stepBrollies(crowd: CrowdState, dt: number) {
   crowd.wasRaining = raining;
   let cursed = !started;
   for (const b of crowd.brollies) {
-    const p = b.walker.person;
+    const p = b.person;
     if (started) b.pause = b.delay;
     if (raining && b.pause > 0) b.pause -= dt;
     const want = raining && b.pause <= 0 ? 1 : 0;
     const before = b.open;
     b.open += Math.sign(want - b.open) * Math.min(Math.abs(want - b.open), dt / 0.7);
+    // Someone standing about takes the umbrella pose to open it, and goes back to what they were doing.
+    if (b.dry) p.play(b.open > 0.01 ? "umbrella" : b.dry, 0.4);
     b.mesh.visible = b.open > 0.01 && p.root.visible;
     if (!b.mesh.visible || !b.head) continue;
     b.head.getWorldPosition(headAt);
@@ -573,7 +576,7 @@ function stepBrollies(crowd: CrowdState, dt: number) {
     // Just opened, close to the rickshaw: stop, look up, and say what everyone says.
     if (!cursed && before < 0.05 && b.open >= 0.05 && Math.hypot(rider.x - headAt.x, rider.z - headAt.z) < 16 && getUi().started) {
       cursed = true;
-      b.walker.halt = 2.6;
+      if (b.walker) b.walker.halt = 2.6;
       const male = p.who[0] === "m";
       say(male ? "ধুর! এই অসময়ের বৃষ্টি আর থামবে না!" : "উফ! আবার বৃষ্টি! কাপড় সব ভিজে গেল!", male ? "Ugh! This untimely rain won't ever stop!" : "Ugh! Rain again! My clothes are soaked!", () => (p.root.visible ? { x: p.root.position.x, y: 1.95, z: p.root.position.z } : null), 3.2);
       voiceAt(male ? "man" : "woman", true, p.root.position.x, 1.5, p.root.position.z);
@@ -657,10 +660,12 @@ type Cup = { person: Person; hand: THREE.Object3D; finger: THREE.Object3D; mesh:
 const CUP = new THREE.CylinderGeometry(0.036, 0.028, 0.078, 10);
 const CUP_MATERIAL = new THREE.MeshStandardMaterial({ color: "#f4efe6", roughness: 0.5 });
 
-type CrowdState = { walkers: Walker[]; still: Person[]; cups: Cup[]; brollies: Brolly[]; wasRaining: boolean };
+type CrowdState = { walkers: Walker[]; still: Person[]; cups: Cup[]; brollies: Brolly[]; wasRaining: boolean; dashes: Map<Person, Dash> };
 
 /** An umbrella: a dark canopy on a stick, opening from closed when it starts to rain. */
-type Brolly = { walker: Walker; mesh: THREE.Group; canopy: THREE.Object3D; stick: THREE.Object3D; open: number; delay: number; head: THREE.Object3D | null; hand: THREE.Object3D | null; pause: number };
+/** Carried by a walker (held up by the arm, see umbrellaArm), or by someone standing about (the
+ * "umbrella" clip holds it: `dry` is what they do when it is not raining). */
+type Brolly = { person: Person; walker: Walker | null; dry: Clip | null; mesh: THREE.Group; canopy: THREE.Object3D; stick: THREE.Object3D; open: number; delay: number; head: THREE.Object3D | null; hand: THREE.Object3D | null; pause: number };
 const BROLLY_COLOURS = ["#15171c", "#1d2a4a", "#3a1420", "#123826", "#2b2b2b"].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, side: THREE.DoubleSide }));
 const STICK_MATERIAL = new THREE.MeshStandardMaterial({ color: "#2a2620", roughness: 0.6, metalness: 0.3 });
 const CANOPY = new THREE.ConeGeometry(0.55, 0.26, 10, 1, true);
@@ -695,6 +700,305 @@ export function holdUmbrella(canopy: THREE.Object3D, stick: THREE.Object3D, head
   stick.lookAt(up);
   stick.rotateX(Math.PI / 2);
 }
+/**
+ * Running for cover when it rains, and walking back once it stops (see shelter.ts). Everyone out
+ * in the open without an umbrella has one of these: a moment after the rain starts (a vendor first
+ * throws plastic over the goods) they run, a hand over the head, to the nearest free cover on
+ * their side of the road; stand there facing the rain, still doing what they were (talking,
+ * arguing, crying); and a little after it stops, walk back and carry on.
+ */
+export type Dash = {
+  phase: "home" | "ready" | "going" | "under" | "back";
+  /** Seconds left: before they run, or before they go back. */
+  t: number;
+  spot: Shelter | null;
+  route: { x: number; z: number }[];
+  step: number;
+  /** Where they were and what they were doing (followed while home, for someone walking about). */
+  home: { x: number; y: number; z: number; heading: number; clip: Clip };
+  roams: boolean;
+  /** Under cover already (in a doorway, under the tarp or a tree, in a rickshaw under its hood). */
+  stays: boolean;
+  /** No cover near enough this time: they get wet. */
+  gaveUp: boolean;
+  pace: number;
+  /** Their goods, to throw plastic over before they go. */
+  cover: Cover | null;
+  /** A hand over the head while they run (not for someone holding a child by the hand). */
+  shield: boolean;
+  /** What they do with their hands at home (put back when they are). */
+  own: Person["after"];
+  frozen: boolean;
+  stride: number;
+  stuck: number;
+};
+
+export function dashFor(p: Person, opts: { roams?: boolean; cover?: Cover; shield?: boolean; stays?: boolean } = {}): Dash {
+  const r = p.root;
+  return {
+    phase: "home",
+    t: 0,
+    spot: null,
+    route: [],
+    step: 0,
+    home: { x: r.position.x, y: r.position.y, z: r.position.z, heading: r.rotation.y, clip: p.current ?? "idle" },
+    roams: !!opts.roams,
+    stays: opts.stays ?? (!opts.roams && covered(r.position.x, r.position.z)),
+    gaveUp: false,
+    pace: 2.5 + Math.random() * 0.7,
+    cover: opts.cover ?? null,
+    shield: opts.shield ?? true,
+    own: null,
+    frozen: false,
+    stride: Math.random(),
+    stuck: 0,
+  };
+}
+
+/** What people say running for it, and waiting under cover while it rains (one at a time, near you). */
+const RUNNING = {
+  m: [
+    ["ইশ্‌, ভিজে গেলাম!", "Ugh, I'm getting soaked!"],
+    ["দৌড় দেন, দৌড় দেন!", "Run, run!"],
+    ["বৃষ্টি নামছে রে!", "Here comes the rain!"],
+  ],
+  f: [
+    ["আল্লাহ, ভিজে গেলাম!", "Oh God, I'm soaked!"],
+    ["চুল সব ভিজে গেল!", "My hair's all wet!"],
+  ],
+};
+const WAITING = {
+  m: [
+    ["এই বৃষ্টি সহজে থামবে না।", "This rain won't stop any time soon."],
+    ["এখন আর রিকশা পাওয়া যাবে না।", "No chance of a rickshaw now."],
+    ["রাস্তায় আবার পানি জমবে।", "The road's going to flood again."],
+  ],
+  f: [
+    ["বাসায় যাবো কিভাবে এখন?", "How am I going to get home now?"],
+    ["ছাতাটা আনলাম না আজকেই!", "The one day I didn't bring my umbrella!"],
+  ],
+};
+const rainTalk = { next: 0 };
+
+/** Now and then, someone near the rickshaw says what everyone says. */
+function rainLine(p: Person, lines: typeof RUNNING, loud: boolean) {
+  const ui = getUi();
+  const now = performance.now() / 1000;
+  const pos = p.root.position;
+  if (now < rainTalk.next || !ui.started || ui.dialog || ui.open || !p.root.visible || p.who.endsWith("k1") || Math.hypot(rider.x - pos.x, rider.z - pos.z) > 13) return;
+  rainTalk.next = now + 7 + Math.random() * 6;
+  const male = p.who[0] === "m";
+  const list = male ? lines.m : lines.f;
+  const [bn, en] = list[Math.floor(Math.random() * list.length)];
+  say(bn, en, () => (p.root.visible ? { x: p.root.position.x, y: 1.95, z: p.root.position.z } : null), 3);
+  voiceAt(male ? "man" : "woman", loud, pos.x, 1.5, pos.z);
+}
+
+/** What they keep doing under cover: talking, arguing and crying go on; anything else, they stand. */
+const KEPT: Clip[] = ["talk", "angry", "deny", "cry", "phone", "laugh", "sad", "clap"];
+
+const shields = new WeakMap<Person, ((dt: number) => void) | null>();
+const shieldAt = new THREE.Vector3();
+const shieldPole = new THREE.Vector3();
+
+/** The left hand held flat over the brow, as people run in the rain. */
+function shieldArm(p: Person) {
+  if (shields.has(p)) return shields.get(p) ?? null;
+  const bip = p.root.getObjectByName("Bip01_Pelvis") ? "Bip01" : "Bip02";
+  const b = (n: string) => p.root.getObjectByName(`${bip}_${n}`);
+  const upper = b("L_UpperArm");
+  const lower = b("L_Forearm");
+  const hand = b("L_Hand");
+  const head = b("Head");
+  let fn: ((dt: number) => void) | null = null;
+  if (upper && lower && hand && head) {
+    const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
+    const la = at(upper).distanceTo(at(lower));
+    const lb = at(lower).distanceTo(at(hand));
+    fn = () => {
+      const h = p.root.rotation.y;
+      head.getWorldPosition(shieldAt);
+      // In front of the forehead, a little to the left; the elbow out to the left.
+      shieldAt.x += Math.sin(h) * 0.13 + Math.cos(h) * 0.03;
+      shieldAt.z += Math.cos(h) * 0.13 - Math.sin(h) * 0.03;
+      shieldAt.y += 0.1;
+      shieldPole.set(Math.cos(h), -0.3, -Math.sin(h));
+      reach(upper, lower, hand, shieldAt, shieldPole, la, lb);
+    };
+  }
+  shields.set(p, fn);
+  return fn;
+}
+
+/** Out of the door: what they were doing with their hands is put away for the run. */
+function leave(p: Person, d: Dash) {
+  if (!d.frozen) {
+    d.own = p.after;
+    d.frozen = p.frozen;
+  }
+  p.frozen = false;
+  p.after = d.shield ? shieldArm(p) : d.own;
+}
+
+/** Along `d.route` at `speed`, running or walking; true once at its end. Things in the way are walked
+ * round (unless they started inside one: off a chair, say), and if that gets nowhere, through. */
+function follow(p: Person, d: Dash, speed: number, clip: Clip, dt: number) {
+  const pos = p.root.position;
+  const goal = d.route[d.step];
+  const dx = goal.x - pos.x;
+  const dz = goal.z - pos.z;
+  const dist = Math.hypot(dx, dz);
+  const last = d.step === d.route.length - 1;
+  if (dist < (last ? 0.06 : 0.6)) {
+    if (last) return true;
+    d.step++;
+    d.stuck = 0;
+    return false;
+  }
+  const s = Math.min(dist, speed * dt);
+  let nx = pos.x + (dx / dist) * s;
+  let nz = pos.z + (dz / dist) * s;
+  if (d.stuck < 1.5 && !last && !pushOut(pos.x, pos.z, 0.25, SOLIDS).hit) {
+    const free = pushOut(nx, nz, 0.25, SOLIDS);
+    if (Math.hypot(free.x - pos.x, free.z - pos.z) < s * 0.3) d.stuck += dt;
+    nx = free.x;
+    nz = free.z;
+  }
+  pos.set(nx, pos.y + (0 - pos.y) * Math.min(1, dt * 8), nz);
+  turnTo(p, Math.atan2(dx, dz), dt * 1.5);
+  p.play(clip, 0.25);
+  const a = p.actions.get(clip);
+  if (a) a.timeScale = speed / (clip === "run" ? RUN_SPEED : WALK_SPEED);
+  if (p.root.visible) footsteps(d, s, nx, nz);
+  return false;
+}
+
+/** The way back from their cover to where they were. */
+function backRoute(d: Dash) {
+  const out = d.spot ? routeTo(d.home.x, d.home.z, d.spot).slice(0, -1).reverse() : [];
+  out.push({ x: d.home.x, z: d.home.z });
+  return out;
+}
+
+/** One frame of it. True while they are away (going, under cover, coming back): where they are is
+ * this's to say, not their usual round's. */
+export function stepDash(p: Person, d: Dash, dt: number) {
+  const raining = getUi().rain;
+  const pos = p.root.position;
+  if (d.cover) {
+    // Covered while they are away, or while it rains on a vendor staying put under a tree.
+    const want = d.phase !== "home" || (raining && (d.stays || d.gaveUp)) ? 1 : 0;
+    COVERS[d.cover] += Math.sign(want - COVERS[d.cover]) * Math.min(Math.abs(want - COVERS[d.cover]), dt / 1.4);
+  }
+  // Someone walking about is "home" wherever they have got to (they walk on a moment before running).
+  if (d.roams && (d.phase === "home" || d.phase === "ready")) {
+    d.home.x = pos.x;
+    d.home.y = pos.y;
+    d.home.z = pos.z;
+    d.home.heading = p.root.rotation.y;
+    d.home.clip = p.current ?? "idle";
+  }
+  switch (d.phase) {
+    case "home": {
+      if (!raining) {
+        d.gaveUp = false;
+        return false;
+      }
+      if (d.stays || d.gaveUp || (d.roams && covered(pos.x, pos.z))) return false;
+      d.phase = "ready";
+      // A vendor covers the goods first; anyone else looks up a moment, each in their own time.
+      d.t = d.cover ? 1.8 + Math.random() * 0.8 : 0.3 + Math.random() * 2.0;
+      if (d.cover) p.play("work", 0.3);
+      return false;
+    }
+    case "ready": {
+      if (!raining) {
+        d.phase = "home";
+        if (d.cover) p.play(d.home.clip, 0.3);
+        return false;
+      }
+      d.t -= dt;
+      if (d.t > 0) return false;
+      d.spot = claimShelter(pos.x, pos.z);
+      if (!d.spot) {
+        d.gaveUp = true;
+        d.phase = "home";
+        if (d.cover) p.play(d.home.clip, 0.3);
+        return false;
+      }
+      d.route = routeTo(pos.x, pos.z, d.spot);
+      d.step = 0;
+      d.stuck = 0;
+      d.phase = "going";
+      leave(p, d);
+      rainLine(p, RUNNING, true);
+      return true;
+    }
+    case "going": {
+      if (follow(p, d, d.pace, "run", dt)) {
+        d.phase = "under";
+        d.t = 1.5 + Math.random() * 4;
+        pos.y = 0;
+        p.after = d.shield ? null : d.own;
+        p.play(KEPT.includes(d.home.clip) ? d.home.clip : "idle", 0.4);
+      }
+      return true;
+    }
+    case "under": {
+      if (d.spot) turnTo(p, d.spot.heading, dt);
+      if (raining) {
+        d.t = 1.5 + Math.random() * 4;
+        // Talking already (the couple arguing, the girl crying): no.
+        if (!KEPT.includes(d.home.clip)) rainLine(p, WAITING, false);
+        return true;
+      }
+      d.t -= dt;
+      if (d.t > 0) return true;
+      d.route = backRoute(d);
+      d.step = 0;
+      d.stuck = 0;
+      d.phase = "back";
+      return true;
+    }
+    case "back": {
+      // Caught again on the way back: back under.
+      if (raining && d.spot) {
+        d.route = [{ x: d.spot.x, z: d.spot.z }];
+        d.step = 0;
+        d.phase = "going";
+        leave(p, d);
+        return true;
+      }
+      if (!follow(p, d, WALK_SPEED, "walk", dt)) return true;
+      endDash(p, d);
+      p.play(d.home.clip, 0.4);
+      return false;
+    }
+  }
+}
+
+/** Back where they were, as they were; or, asked for a ride on the way (see giveBack), left where
+ * they are with their hands their own again. */
+export function endDash(p: Person, d: Dash, there = true) {
+  if (d.phase === "home" || d.phase === "ready") {
+    d.phase = "home";
+    return;
+  }
+  if (there) {
+    p.root.position.set(d.home.x, d.home.y, d.home.z);
+    p.root.rotation.y = d.home.heading;
+  }
+  p.after = d.own;
+  if (d.frozen) {
+    p.frozen = true;
+    p.posed = false;
+  }
+  d.frozen = false;
+  releaseShelter(d.spot);
+  d.spot = null;
+  d.phase = "home";
+}
+
 type Spot = { x: number; z: number; turn: number };
 
 /**
@@ -788,6 +1092,8 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     if (drinker && hand && finger) cups.push({ person: drinker, hand, finger, mesh: new THREE.Mesh(CUP, CUP_MATERIAL) });
     at("repair", { x: -8.2, z: 1.4, turn: 0.6 }, pickOf("m05"), "phone");
   }
+  let pithaSeller: Person | null = null;
+  let fuchkawala: Person | null = null;
   if (!light) {
     // Along the street, people at work.
     at("repair", { x: SHOP.phone.counter.x, z: 0.5, turn: 0 }, pickOf("m04"), "worktable");
@@ -800,9 +1106,9 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
     // The cha seller with his flask at the university gate.
     at("university", { x: SHOP.gate.flask.x + 0.55, z: SHOP.gate.flask.z - 0.1, turn: -0.4 }, pickOf("m05"), "talk");
     // The pitha seller on her crate by the stoves, the fuchka-wala behind his cart.
-    near(VENDORS.pitha, -1.0, -0.5, 0.5, pickOf("f11"), "sit", "worker");
+    pithaSeller = near(VENDORS.pitha, -1.0, -0.5, 0.5, pickOf("f11"), "sit", "worker");
     // The fuchka-wala at his cart, now and then scratching where no customer should see.
-    const fuchkawala = near(VENDORS.fuchka, 0, -0.62, 0, pickOf("m04"), "work", "worker");
+    fuchkawala = near(VENDORS.fuchka, 0, -0.62, 0, pickOf("m04"), "work", "worker");
     if (fuchkawala) fuchkawala.after = scratcher(fuchkawala);
   }
   if (full) {
@@ -844,15 +1150,30 @@ function buildCrowd(assets: Assets, tier: Tier): CrowdState {
   }
   // Umbrellas for most of the walkers, put up when it rains.
   const brollies: Brolly[] = walkers
-    .filter((_, i) => i % 4 !== 3)
+    .filter((_, i) => i % 2 === 0)
     .map((walker, i) => {
       const { mesh, canopy, stick } = umbrellaMesh(BROLLY_COLOURS[i % BROLLY_COLOURS.length]);
       const p = walker.person.root;
-      const b: Brolly = { walker, mesh, canopy, stick, open: 0, delay: rand() * 3, head: p.getObjectByName("Bip01_Head") ?? null, hand: p.getObjectByName("Bip01_R_Hand") ?? null, pause: 0 };
+      const b: Brolly = { person: walker.person, walker, dry: null, mesh, canopy, stick, open: 0, delay: rand() * 3, head: p.getObjectByName("Bip01_Head") ?? null, hand: p.getObjectByName("Bip01_R_Hand") ?? null, pause: 0 };
       walker.person.after = umbrellaArm(walker.person, () => b.open);
       return b;
     });
-  return { walkers, still, cups, brollies, wasRaining: false };
+  // Some people standing about carry one too; everyone else out in the open runs for cover.
+  const dashes = new Map<Person, Dash>();
+  for (const w of walkers) if (!brollies.some((b) => b.person === w.person)) dashes.set(w.person, dashFor(w.person, { roams: true }));
+  for (const person of still) {
+    const role = person.street?.role;
+    const clip = person.current ?? "idle";
+    const open = !covered(person.root.position.x, person.root.position.z);
+    if (open && role !== "worker" && (clip === "idle" || clip === "talk" || clip === "phone") && rand() < 0.4) {
+      const { mesh, canopy, stick } = umbrellaMesh(BROLLY_COLOURS[brollies.length % BROLLY_COLOURS.length]);
+      const r = person.root;
+      brollies.push({ person, walker: null, dry: clip, mesh, canopy, stick, open: 0, delay: rand() * 3, head: r.getObjectByName("Bip01_Head") ?? null, hand: r.getObjectByName("Bip01_R_Hand") ?? null, pause: 0 });
+      continue;
+    }
+    dashes.set(person, dashFor(person, { stays: role === "puller" ? true : undefined, cover: person === pithaSeller ? "pitha" : person === fuchkawala ? "fuchka" : undefined }));
+  }
+  return { walkers, still, cups, brollies, wasRaining: false, dashes };
 }
 
 const hand = new THREE.Vector3();
@@ -863,7 +1184,16 @@ const finger = new THREE.Vector3();
 function stepCrowd(crowd: CrowdState, dt: number) {
   PEOPLE_BODIES.length = 0;
   for (const w of crowd.walkers) {
-    if (w.person.street?.borrowed) continue;
+    const dash = crowd.dashes.get(w.person);
+    if (w.person.street?.borrowed) {
+      if (dash) endDash(w.person, dash, false);
+      continue;
+    }
+    if (dash && stepDash(w.person, dash, dt)) {
+      w.person.tick(dt, true);
+      PEOPLE_BODIES.push({ x: w.person.root.position.x, z: w.person.root.position.z, r: 0.35 });
+      continue;
+    }
     const here = w.loop.at(w.d);
     // Away from the road (or the pond): the side to step to.
     const nx = Math.cos(here.heading);
@@ -886,8 +1216,13 @@ function stepCrowd(crowd: CrowdState, dt: number) {
     PEOPLE_BODIES.push({ x: free.x, z: free.z, r: 0.35 });
   }
   for (const person of crowd.still) {
-    if (person.street?.borrowed) continue;
-    person.tick(dt);
+    const dash = crowd.dashes.get(person);
+    if (person.street?.borrowed) {
+      if (dash) endDash(person, dash, false);
+      continue;
+    }
+    const away = dash ? stepDash(person, dash, dt) : false;
+    person.tick(dt, away && (dash?.phase === "going" || dash?.phase === "back"));
     PEOPLE_BODIES.push({ x: person.root.position.x, z: person.root.position.z, r: 0.35 });
   }
   stepBrollies(crowd, dt);
@@ -922,6 +1257,8 @@ export function Crowd() {
       for (const person of c.still) g.remove(person.root);
       for (const cup of c.cups) g.remove(cup.mesh);
       for (const b of c.brollies) g.remove(b.mesh);
+      for (const [person, dash] of c.dashes) endDash(person, dash);
+      COVERS.pitha = COVERS.fuchka = 0;
       crowd.current = null;
       PEOPLE_BODIES.length = 0;
       STREET.length = 0;

@@ -17,12 +17,15 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 
 import { barkAt, cryAt, giggleAt, rattleAt, voiceAt } from "./audio";
-import { Still } from "./Bits";
+import { PlasticSheet, Still } from "./Bits";
 import { reach } from "./Models";
 import {
   type Assets,
   type Body,
   cast,
+  type Dash,
+  dashFor,
+  endDash,
   type Clip,
   FOOTPATH,
   footsteps,
@@ -32,12 +35,14 @@ import {
   holdUmbrella,
   PEOPLE_BODIES,
   Person,
+  stepDash,
   POND_LOOP,
   umbrellaMesh,
   useAssets,
   type Who,
 } from "./People";
 import { initialTier, type Tier } from "./quality";
+import { claimShelter, covered, COVERS, FLAMES, releaseShelter, type Shelter } from "./shelter";
 import { addSolids, pushOut, roadside, type Solid, SOLIDS } from "./solids";
 import { getUi, rider, say } from "./state";
 import { fontFamilies, seeded } from "./textures";
@@ -104,7 +109,9 @@ function arm(p: Person, side: "L" | "R") {
   return { upper, lower, hand, reach: (target: THREE.Vector3, pole: THREE.Vector3) => reach(upper, lower, hand, target, pole, la, lb) };
 }
 
-type Actor = { people: Person[]; update: (dt: number, t: number) => void; group?: THREE.Object3D; dispose?: () => void };
+/** Some of the street's people, and what they get up to; `away` while any of them is off out of the
+ * rain (see Dash in People.tsx: `dashes` follow `people`, null for someone who stays). */
+type Actor = { people: Person[]; dashes?: (Dash | null)[]; update: (dt: number, t: number, away: boolean) => void; group?: THREE.Object3D; dispose?: () => void };
 
 // ---------------------------------------------------------------------------------------------
 // Props
@@ -366,14 +373,82 @@ function moveDog(d: Dog, walking: boolean, pace: number) {
 /** The park edge, where the dog that chases rickshaws walks up and down. */
 const PARK_EDGE = loopOf(roadside(1, -(RING.width / 2 + 1.2)));
 
-type DogState = { dogs: Dog[]; chaser: { d: number; dir: number; chase: number; barkAt: number; pause: number; x: number; z: number } };
+type DogState = { dogs: Dog[]; chaser: { d: number; dir: number; chase: number; barkAt: number; pause: number; x: number; z: number }; rain: DogRain[] };
+
+/** A dog out of the rain: where it went, and where it came from. */
+type DogRain = { spot: Shelter | null; home: { x: number; z: number; heading: number } };
+
+/** The nearest point of the chaser's round to where it is. */
+function nearestOnEdge(x: number, z: number, d: number) {
+  let best = d;
+  let bestD = Infinity;
+  for (let k = 0; k < 60; k++) {
+    const dd = (k / 60) * PARK_EDGE.total;
+    const p = PARK_EDGE.at(dd);
+    const m = Math.hypot(p.x - x, p.z - z);
+    if (m < bestD) {
+      bestD = m;
+      best = dd;
+    }
+  }
+  return best;
+}
+
+/** In the rain a dog trots to the nearest cover and lies low there; after, it goes back (the chaser
+ * just picks up its round from where it is). True while this is moving it. */
+function shelterDog(d: Dog, r: DogRain, raining: boolean, dt: number, roams: boolean) {
+  const pos = d.root.position;
+  if (raining && !r.spot) {
+    if (covered(pos.x, pos.z)) return false;
+    r.spot = claimShelter(pos.x, pos.z, 40);
+    if (!r.spot) return false;
+  }
+  if (!r.spot) return false;
+  if (!raining && roams) {
+    releaseShelter(r.spot);
+    r.spot = null;
+    return false;
+  }
+  const goal = raining ? r.spot : r.home;
+  const dx = goal.x - pos.x;
+  const dz = goal.z - pos.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist > 0.1) {
+    const step = Math.min(dist, (raining ? 2.6 : 1.1) * dt);
+    pos.x += (dx / dist) * step;
+    pos.z += (dz / dist) * step;
+    const want = Math.atan2(dx, dz);
+    d.root.rotation.y += Math.atan2(Math.sin(want - d.root.rotation.y), Math.cos(want - d.root.rotation.y)) * Math.min(1, dt * 8);
+    moveDog(d, true, raining ? 2.1 : 1);
+    return true;
+  }
+  moveDog(d, false, 1);
+  if (raining) return true;
+  releaseShelter(r.spot);
+  r.spot = null;
+  d.root.rotation.y = r.home.heading;
+  return false;
+}
 
 /** The dogs, a frame on: the chaser walks its round, sniffs, runs after a passing rickshaw barking,
  * and trots back; the others stay where they are. */
 function stepDogs(s: DogState, dt: number, t: number) {
+  const raining = getUi().rain;
+  s.dogs.forEach((d, i) => {
+    if (i > 0) shelterDog(d, s.rain[i], raining, dt, false);
+  });
   const c = s.chaser;
   const dog = s.dogs[0];
   const pos = dog.root.position;
+  const wasAway = !!s.rain[0].spot;
+  if (shelterDog(dog, s.rain[0], raining, dt, true)) {
+    seeDogs(s, dt);
+    return;
+  }
+  if (wasAway) {
+    c.d = nearestOnEdge(pos.x, pos.z, c.d);
+    c.pause = 1;
+  }
   const toRider = Math.hypot(rider.x - pos.x, rider.z - pos.z);
   // A rickshaw going by close and fast: it runs after it, barking; then it trots back.
   if (c.chase <= 0 && toRider < 6.5 && Math.abs(rider.speed) > 2.2 && getUi().started) c.chase = 3.2;
@@ -392,18 +467,7 @@ function stepDogs(s: DogState, dt: number, t: number) {
     }
     if (c.chase <= 0) {
       // Back to the nearest point of its round.
-      let best = c.d;
-      let bestD = Infinity;
-      for (let k = 0; k < 60; k++) {
-        const dd = (k / 60) * PARK_EDGE.total;
-        const p = PARK_EDGE.at(dd);
-        const m = Math.hypot(p.x - pos.x, p.z - pos.z);
-        if (m < bestD) {
-          bestD = m;
-          best = dd;
-        }
-      }
-      c.d = best;
+      c.d = nearestOnEdge(pos.x, pos.z, c.d);
       c.pause = 2;
     }
   } else if (c.pause > 0) {
@@ -434,7 +498,14 @@ function stepDogs(s: DogState, dt: number, t: number) {
     dog.root.rotation.y += Math.atan2(Math.sin(want - dog.root.rotation.y), Math.cos(want - dog.root.rotation.y)) * Math.min(1, dt * 8);
   }
   moveDog(dog, moving, speed > 2 ? 2.1 : 1);
-  // Each dog moves only when it can be seen.
+  seeDogs(s, dt);
+  // The black dog at the heap growls at a rickshaw stopping by it.
+  const heap = s.dogs[1];
+  if (heap && !raining && Math.random() < dt / 7 && near(heap.root.position.x, heap.root.position.z, 9) && getUi().started) barkAt(heap.root.position.x, heap.root.position.z);
+}
+
+/** Each dog moves only when it can be seen. */
+function seeDogs(s: DogState, dt: number) {
   for (const d of s.dogs) {
     const far = Math.hypot(rider.x - d.root.position.x, rider.z - d.root.position.z);
     d.root.visible = far < 55;
@@ -442,9 +513,6 @@ function stepDogs(s: DogState, dt: number, t: number) {
     if (d.root.visible) d.mixer.update(dt);
     PEOPLE_BODIES.push({ x: d.root.position.x, z: d.root.position.z, r: 0.3 });
   }
-  // The black dog at the heap growls at a rickshaw stopping by it.
-  const heap = s.dogs[1];
-  if (heap && Math.random() < dt / 7 && near(heap.root.position.x, heap.root.position.z, 9) && getUi().started) barkAt(heap.root.position.x, heap.root.position.z);
 }
 
 function Dogs({ tier }: { tier: Tier }) {
@@ -473,8 +541,10 @@ function Dogs({ tier }: { tier: Tier }) {
       d.mixer.update(i * 0.37);
       g.add(d.root);
     });
-    state.current = { dogs, chaser: { d: PARK_EDGE.total * 0.12, dir: 1, chase: 0, barkAt: 0, pause: 0, x: start.x, z: start.z } };
+    const rain = dogs.map((d): DogRain => ({ spot: null, home: { x: d.root.position.x, z: d.root.position.z, heading: d.root.rotation.y } }));
+    state.current = { dogs, chaser: { d: PARK_EDGE.total * 0.12, dir: 1, chase: 0, barkAt: 0, pause: 0, x: start.x, z: start.z }, rain };
     return () => {
+      for (const r of rain) releaseShelter(r.spot);
       for (const d of dogs) {
         g.remove(d.root);
         d.material.dispose();
@@ -550,7 +620,10 @@ function people(assets: Assets, tier: Tier, kids: Assets | null): Actor[] {
     let shake = 3;
     actors.push({
       people: crew,
-      update: (dt, t) => {
+      dashes: crew.map((p) => dashFor(p, { cover: p === seller ? "jhalmuri" : undefined })),
+      update: (dt, t, away) => {
+        // No selling in the rain.
+        if (away || getUi().rain) return;
         talk(t);
         if (t > shake && near(JHAL.x, JHAL.z, 16) && getUi().started) {
           shake = t + 3.5 + Math.random() * 3;
@@ -575,7 +648,7 @@ function people(assets: Assets, tier: Tier, kids: Assets | null): Actor[] {
       18,
       5.5,
     );
-    actors.push({ people: crew, update: (_, t) => talk(t) });
+    actors.push({ people: crew, dashes: crew.map((p) => dashFor(p, { cover: p === seller ? "van" : undefined })), update: (_, t, away) => !away && !getUi().rain && talk(t) });
   }
 
   // A wife telling her husband exactly what she thinks of him, in front of everyone.
@@ -593,7 +666,7 @@ function people(assets: Assets, tier: Tier, kids: Assets | null): Actor[] {
       17,
       3.2,
     );
-    actors.push({ people: [wife, husband], update: (_, t) => talk(t) });
+    actors.push({ people: [wife, husband], dashes: [dashFor(wife), dashFor(husband)], update: (_, t) => talk(t) });
   }
 
   // A man at the wall at the end of the alley, back to the street, under the sign telling him not to.
@@ -614,7 +687,7 @@ function people(assets: Assets, tier: Tier, kids: Assets | null): Actor[] {
     };
     // He does not move: posed once, nothing worked out for him after that.
     man.frozen = true;
-    actors.push({ people: [man], update: () => {} });
+    actors.push({ people: [man], dashes: [dashFor(man)], update: () => {} });
   }
 
   // A father with his boy, hand in hand, the boy holding a balloon and giggling at it.
@@ -661,29 +734,53 @@ function people(assets: Assets, tier: Tier, kids: Assets | null): Actor[] {
       9,
     );
     let giggle = 4;
+    // In the rain the father runs for cover (see Dash) and the boy keeps to his side, at a trot.
+    const rain = { side: 0 };
     actors.push({
       people: [father, boy],
+      dashes: [dashFor(father, { roams: true, shield: false }), null],
       group: props,
-      update: (dt, t) => {
-        // Slowly along the footpath, the boy on the inside.
-        walk.d += 0.95 * dt;
-        const here = FOOTPATH.at(walk.d);
-        const nx = Math.cos(here.heading);
-        const nz = -Math.sin(here.heading);
-        const out = nx * here.x + nz * here.z > 0 ? 1 : -1;
-        const f = pushOut(here.x + nx * out * 0.25, here.z + nz * out * 0.25, 0.3, SOLIDS);
-        father.root.position.set(f.x, 0, f.z);
-        boy.root.position.set(f.x - nx * out * 0.62, 0, f.z - nz * out * 0.62);
-        father.root.rotation.y = boy.root.rotation.y = here.heading;
-        const fw = father.actions.get("walk");
-        if (fw) fw.timeScale = 0.95 / 1.35;
-        const bw = boy.actions.get("walk");
-        if (bw) bw.timeScale = 0.95 / 1.0;
-        footsteps(walk, 0.95 * dt, f.x, f.z);
+      update: (dt, t, away) => {
+        let heading: number;
+        let f: { x: number; z: number };
+        if (away) {
+          heading = father.root.rotation.y;
+          const lx = Math.cos(heading);
+          const lz = -Math.sin(heading);
+          f = father.root.position;
+          if (!rain.side) rain.side = Math.sign((boy.root.position.x - f.x) * lx + (boy.root.position.z - f.z) * lz) || 1;
+          boy.root.position.set(f.x + lx * rain.side * 0.62, 0, f.z + lz * rain.side * 0.62);
+          boy.root.rotation.y = heading;
+          const clip = father.current === "run" ? "run" : father.current === "walk" ? "walk" : "idle";
+          boy.play(clip, 0.25);
+          const fa = father.actions.get(clip);
+          const ba = boy.actions.get(clip);
+          if (fa && ba) ba.timeScale = fa.timeScale * 1.3;
+        } else {
+          rain.side = 0;
+          // Slowly along the footpath, the boy on the inside.
+          walk.d += 0.95 * dt;
+          const here = FOOTPATH.at(walk.d);
+          heading = here.heading;
+          const nx = Math.cos(here.heading);
+          const nz = -Math.sin(here.heading);
+          const out = nx * here.x + nz * here.z > 0 ? 1 : -1;
+          f = pushOut(here.x + nx * out * 0.25, here.z + nz * out * 0.25, 0.3, SOLIDS);
+          father.root.position.set(f.x, 0, f.z);
+          boy.root.position.set(f.x - nx * out * 0.62, 0, f.z - nz * out * 0.62);
+          father.root.rotation.y = boy.root.rotation.y = here.heading;
+          father.play("walk", 0.3);
+          boy.play("walk", 0.3);
+          const fw = father.actions.get("walk");
+          if (fw) fw.timeScale = 0.95 / 1.35;
+          const bw = boy.actions.get("walk");
+          if (bw) bw.timeScale = 0.95 / 1.0;
+          footsteps(walk, 0.95 * dt, f.x, f.z);
+        }
         // The balloon floats above the boy's other hand, tugging in the breeze.
         if (bHand && boy.root.visible) {
           bHand.getWorldPosition(v.hand);
-          balloon.position.set(v.hand.x + Math.sin(t * 1.3) * 0.12 - Math.sin(here.heading) * 0.25, v.hand.y + 0.95 + Math.sin(t * 2.1) * 0.05, v.hand.z + Math.cos(t * 1.1) * 0.1 - Math.cos(here.heading) * 0.25);
+          balloon.position.set(v.hand.x + Math.sin(t * 1.3) * 0.12 - Math.sin(heading) * 0.25, v.hand.y + 0.95 + Math.sin(t * 2.1) * 0.05, v.hand.z + Math.cos(t * 1.1) * 0.1 - Math.cos(heading) * 0.25);
           const a = stringGeo.attributes.position as THREE.BufferAttribute;
           a.setXYZ(0, v.hand.x, v.hand.y, v.hand.z);
           a.setXYZ(1, balloon.position.x, balloon.position.y - 0.18, balloon.position.z);
@@ -798,11 +895,13 @@ function people(assets: Assets, tier: Tier, kids: Assets | null): Actor[] {
     let sob = 2;
     actors.push({
       people: [mother, girl],
+      dashes: [dashFor(mother), dashFor(girl)],
       update: (_, t) => {
         talk(t);
-        if (t > sob && near(x, z, 14) && getUi().started) {
+        const at = girl.root.position;
+        if (t > sob && near(at.x, at.z, 14) && getUi().started) {
           sob = t + 4 + Math.random() * 4;
-          cryAt(x + 0.7, z + 0.35);
+          cryAt(at.x, at.z);
         }
       },
     });
@@ -829,7 +928,12 @@ function Characters({ tier, kids }: { tier: Tier; kids: Assets | null }) {
         for (const p of a.people) g.remove(p.root);
         if (a.group) g.remove(a.group);
         a.dispose?.();
+        a.people.forEach((p, i) => {
+          const d = a.dashes?.[i];
+          if (d) endDash(p, d);
+        });
       }
+      COVERS.jhalmuri = COVERS.van = 0;
       actors.current = [];
     };
   }, [assets, tier, kids]);
@@ -837,9 +941,14 @@ function Characters({ tier, kids }: { tier: Tier; kids: Assets | null }) {
     const dt = Math.min(rawDt, 0.05);
     const t = clock.elapsedTime;
     for (const a of actors.current) {
-      a.update(dt, t);
+      let away = false;
+      a.people.forEach((p, i) => {
+        const d = a.dashes?.[i];
+        if (d && stepDash(p, d, dt)) away = true;
+      });
+      a.update(dt, t, away);
       for (const p of a.people) {
-        const moving = p.current === "walk";
+        const moving = p.current === "walk" || p.current === "run";
         p.tick(dt, moving);
         if (p.root.visible) PEOPLE_BODIES.push({ x: p.root.position.x, z: p.root.position.z, r: 0.35 });
       }
@@ -868,15 +977,17 @@ function Props({ tier }: { tier: Tier }) {
     const trashMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2 });
     meshes.push(new THREE.Mesh(trash, trashMat));
     let warning: THREE.Texture | null = null;
+    let bulbMat: THREE.MeshBasicMaterial | null = null;
     const extra: THREE.Material[] = [];
     if (RANK[tier] >= 1) {
       meshes.push(prop(winterVan(), VAN.x, VAN.z, VAN.facing, coloured));
       solids.push({ x: VAN.x, z: VAN.z, r: 1.0 });
       // The bulb over the van: a glow, no real light.
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.6, 1.8), toneMapped: false }));
+      bulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.6, 1.8), toneMapped: false });
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), bulbMat);
       bulb.position.set(VAN.x - 0.58, 2.15, VAN.z - 0.2);
       meshes.push(bulb);
-      extra.push(bulb.material as THREE.Material);
+      extra.push(bulbMat);
       // The alley's end wall, its painted warning, and the stains below it.
       warning = warningTexture();
       const plaster = new THREE.MeshStandardMaterial({ color: "#8c8273", roughness: 0.95 });
@@ -896,9 +1007,11 @@ function Props({ tier }: { tier: Tier }) {
       extra.push(plaster, signMat, stainMat);
       solids.push({ x: WALL.x, z: WALL.z, hw: WALL.w / 2, hd: 0.2, rot: 0 });
     }
-    return { meshes, solids, materials: [coloured, tin, trashMat, ...extra], warning };
+    return { meshes, solids, materials: [coloured, tin, trashMat, ...extra], warning, bulbMat };
   }, [tier]);
   useEffect(() => addSolids(built.solids), [built]);
+  // The van's bulb off while the heap is under its plastic.
+  useFrame(() => glowWith(built.bulbMat, FLAMES.van));
   useEffect(
     () => () => {
       for (const o of built.meshes) {
@@ -919,11 +1032,33 @@ function Props({ tier }: { tier: Tier }) {
   );
 }
 
+/** A bulb's glow, as bright as `k`. */
+function glowWith(m: THREE.MeshBasicMaterial | null, k: number) {
+  m?.color.setRGB(3 * k + 0.08, 2.6 * k + 0.07, 1.8 * k + 0.06);
+}
+
+/** The jhalmuri-wala's tin and the van's heap, under blue plastic in the rain (see COVERS). */
+function RainSheets({ tier }: { tier: Tier }) {
+  return (
+    <group>
+      <group position={[JHAL.x, 0, JHAL.z]} rotation={[0, JHAL.facing, 0]}>
+        <PlasticSheet cover="jhalmuri" size={[0.62, 0.62, 0.62]} at={[0, 1.5, 0]} />
+      </group>
+      {RANK[tier] >= 1 && (
+        <group position={[VAN.x, 0, VAN.z]} rotation={[0, VAN.facing, 0]}>
+          <PlasticSheet cover="van" size={[1.4, 0.56, 1.95]} at={[0, 1.14, 0]} />
+        </group>
+      )}
+    </group>
+  );
+}
+
 export default function Life() {
   const tier = initialTier();
   return (
     <>
       <Props tier={tier} />
+      <RainSheets tier={tier} />
       <Suspense fallback={null}>
         {RANK[tier] >= 1 ? <WithKids tier={tier} /> : <Characters tier={tier} kids={null} />}
         <Dogs tier={tier} />

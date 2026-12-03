@@ -132,7 +132,8 @@ function step(run: Run, dt: number, t: number) {
     run.still = Math.abs(rider.speed) < 0.4 ? run.still + dt : 0;
     const off = roadOffset(rider.x, rider.z);
     const busyTrip = ui.trip && (ui.trip.phase !== "waiting" || Math.hypot(rider.x - ui.trip.at.x, rider.z - ui.trip.at.z) < 12);
-    if (!ui.started || ui.dialog || ui.open || ui.near || busyTrip || run.still < 2.5 || t < run.next || Math.abs(off) > RING.width / 2) return;
+    // Nobody comes out to the rickshaw in the rain: they are all under cover.
+    if (!ui.started || ui.rain || ui.dialog || ui.open || ui.near || busyTrip || run.still < 2.5 || t < run.next || Math.abs(off) > RING.width / 2) return;
     const visitor = run.visitors[run.turn % run.visitors.length];
     run.turn += 1;
     run.current = visitor;
