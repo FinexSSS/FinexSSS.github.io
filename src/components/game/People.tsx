@@ -1190,7 +1190,7 @@ function stepCrowd(crowd: CrowdState, dt: number) {
       continue;
     }
     if (dash && stepDash(w.person, dash, dt)) {
-      w.person.tick(dt, true);
+      w.person.tick(dt, dash.phase === "going" || dash.phase === "back");
       PEOPLE_BODIES.push({ x: w.person.root.position.x, z: w.person.root.position.z, r: 0.35 });
       continue;
     }
