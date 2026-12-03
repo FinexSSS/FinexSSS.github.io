@@ -8,10 +8,13 @@
  * of thing is one draw call: merged quads on one texture, or instanced boxes.
  */
 
+import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
+import { AWNED, AWNING, awningHeight, fromWall } from "./shelter";
 import { LAMP_SPOTS, poleSpots } from "./solids";
+import { getUi } from "./state";
 import { flexTexture, grilleTexture, posterTexture, seeded } from "./textures";
 import { type Place, PLACES } from "./world";
 
@@ -258,6 +261,130 @@ function upperFloors() {
   return { slabs, grilles, laundry, acs };
 }
 
+/** Tin, as Dhaka's shops have it over their shutters: rusted brown, zinc grey, painted blue or green. */
+const TINS = ["#7d5a44", "#8c9196", "#55708f", "#5f7a5c", "#9a6a4a", "#7f878c"];
+
+/** The awnings over the pulled-down shutters (where people stand out of the rain, see shelter.ts):
+ * corrugated sheets sloping from the wall, each its own colour, rust streaking down them, on two
+ * iron brackets. One geometry. */
+function awningGeometry() {
+  const rand = seeded(61);
+  const pos: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  const c = new THREE.Color();
+  const iron = new THREE.Color("#2a2622");
+  // Four points to each wave of the corrugation, which runs down the slope.
+  const cols = Math.round(AWNING.w / 0.076) * 4;
+  const quad = (a: number, b: number, d: number, e: number) => idx.push(a, b, d, b, e, d);
+  for (const p of AWNED) {
+    const y0 = awningHeight(p);
+    const base = new THREE.Color(TINS[Math.floor(rand() * TINS.length)]);
+    const first = pos.length / 3;
+    for (let i = 0; i <= cols; i++) {
+      const u = -AWNING.w / 2 + (i / cols) * AWNING.w;
+      const ripple = 0.013 * Math.sin((i / 4) * Math.PI * 2);
+      const streak = 0.78 + rand() * 0.3;
+      for (const v of [0, AWNING.depth]) {
+        const at = fromWall(p, AWNING.x + u, v);
+        pos.push(at.x, y0 - AWNING.drop * (v / AWNING.depth) + ripple, at.z);
+        c.copy(base).multiplyScalar(v > 0 ? streak : streak * 0.85);
+        col.push(c.r, c.g, c.b);
+      }
+    }
+    for (let i = 0; i < cols; i++) quad(first + i * 2, first + i * 2 + 1, first + i * 2 + 2, first + i * 2 + 3);
+    // The brackets: an iron bar from the wall up to near the front of the sheet, at each end.
+    for (const u of [-AWNING.w / 2 + 0.25, AWNING.w / 2 - 0.25]) {
+      const from = fromWall(p, AWNING.x + u, 0.02);
+      const to = fromWall(p, AWNING.x + u, AWNING.depth * 0.85);
+      const y1 = y0 - 0.62;
+      const y2 = y0 - AWNING.drop * 0.85 - 0.03;
+      const k = pos.length / 3;
+      for (const [dx, dy] of [
+        [-0.018, -0.018],
+        [0.018, -0.018],
+        [0.018, 0.018],
+        [-0.018, 0.018],
+      ]) {
+        // Across the bar: along the wall for dx, up for dy.
+        const ax = Math.cos(p.facing) * dx;
+        const az = -Math.sin(p.facing) * dx;
+        pos.push(from.x + ax, y1 + dy, from.z + az, to.x + ax, y2 + dy, to.z + az);
+        col.push(iron.r, iron.g, iron.b, iron.r, iron.g, iron.b);
+      }
+      for (let f = 0; f < 4; f++) quad(k + f * 2, k + f * 2 + 1, k + ((f + 1) % 4) * 2, k + ((f + 1) % 4) * 2 + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Rain running off the awnings' front edges: short streaks falling from it, one draw call; seen only
+ * while it rains. Moved on the graphics card (see `drips`). */
+const DRIP = { uTime: { value: 0 }, uRain: { value: 0 } };
+
+function dripGeometry() {
+  const rand = seeded(62);
+  const pos: number[] = [];
+  const phase: number[] = [];
+  const end: number[] = [];
+  for (const p of AWNED) {
+    const y = awningHeight(p) - AWNING.drop - 0.02;
+    for (let i = 0; i < 18; i++) {
+      const at = fromWall(p, AWNING.x - AWNING.w / 2 + 0.08 + (i / 17) * (AWNING.w - 0.16), AWNING.depth + 0.01);
+      const ph = rand();
+      for (const e of [0, 1]) {
+        pos.push(at.x, y, at.z);
+        phase.push(ph);
+        end.push(e);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("aPhase", new THREE.Float32BufferAttribute(phase, 1));
+  g.setAttribute("aEnd", new THREE.Float32BufferAttribute(end, 1));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 200);
+  return g;
+}
+
+function dripMaterial() {
+  const m = new THREE.LineBasicMaterial({ color: "#cfd8e6", transparent: true, opacity: 0.55, depthWrite: false });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = DRIP.uTime;
+    shader.uniforms.uRain = DRIP.uRain;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uRain;\nattribute float aPhase;\nattribute float aEnd;\nvarying float vDrip;")
+      .replace(
+        "#include <begin_vertex>",
+        // Each streak falls from the edge to the ground over and over, at its own moment.
+        `#include <begin_vertex>
+        float fall = fract(uTime * 1.25 + aPhase);
+        transformed.y -= fall * (position.y - 0.05) + aEnd * 0.24;
+        vDrip = uRain * (1.0 - fall * 0.6);`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vDrip;")
+      .replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.a *= vDrip;");
+  };
+  m.customProgramCacheKey = () => "awning-drips";
+  return m;
+}
+
+function Drips({ geometry, material }: { geometry: THREE.BufferGeometry; material: THREE.Material }) {
+  const ref = useRef<THREE.LineSegments>(null);
+  useFrame(({ clock }, dt) => {
+    DRIP.uTime.value = clock.elapsedTime;
+    DRIP.uRain.value += ((getUi().rain ? 1 : 0) - DRIP.uRain.value) * Math.min(1, dt * 0.6);
+    if (ref.current) ref.current.visible = DRIP.uRain.value > 0.01;
+  });
+  return <lineSegments ref={ref} geometry={geometry} material={material} matrixAutoUpdate={false} frustumCulled={false} />;
+}
+
 /** One instanced mesh of boxes (or planes), each placed, turned, sized and coloured. */
 function Boxes({ items, geometry, material }: { items: Box[]; geometry: THREE.BufferGeometry; material: THREE.Material }) {
   const ref = useRef<THREE.InstancedMesh>(null);
@@ -299,15 +426,19 @@ export default function Streetscape() {
       grille: new THREE.MeshStandardMaterial({ map: grilleTexture(), alphaTest: 0.5, color: "#3a3d40", metalness: 0.4, roughness: 0.6, side: THREE.DoubleSide }),
       cloth: new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.95, side: THREE.DoubleSide }),
       ac: new THREE.MeshStandardMaterial({ color: "#d4d6d8", roughness: 0.6 }),
+      awnings: awningGeometry(),
+      tin: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.62, side: THREE.DoubleSide }),
+      drips: dripGeometry(),
+      dripMat: dripMaterial(),
     };
   }, []);
   useEffect(
     () => () => {
-      for (const m of [built.posterMat, built.boardMat, built.concrete, built.grille, built.cloth, built.ac]) {
+      for (const m of [built.posterMat, built.boardMat, built.concrete, built.grille, built.cloth, built.ac, built.tin, built.dripMat]) {
         m.map?.dispose();
         m.dispose();
       }
-      for (const g of [built.posters, built.boards, built.box, built.plane]) g.dispose();
+      for (const g of [built.posters, built.boards, built.box, built.plane, built.awnings, built.drips]) g.dispose();
     },
     [built],
   );
@@ -319,6 +450,8 @@ export default function Streetscape() {
       <Boxes items={built.floors.grilles} geometry={built.plane} material={built.grille} />
       <Boxes items={built.floors.laundry} geometry={built.plane} material={built.cloth} />
       <Boxes items={built.floors.acs} geometry={built.box} material={built.ac} />
+      <mesh geometry={built.awnings} material={built.tin} matrixAutoUpdate={false} />
+      <Drips geometry={built.drips} material={built.dripMat} />
     </group>
   );
 }
