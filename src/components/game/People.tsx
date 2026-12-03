@@ -492,6 +492,13 @@ export class Person {
       if ((o as THREE.Mesh).isMesh && !(o as THREE.SkinnedMesh).isSkinnedMesh) this.worn.push(o);
     });
     this.root.add(body);
+    // three.js skips only the root's own matrix when told not to update it, and still works out
+    // every bone below it each frame: while they are hidden or holding still (see tick), skip all
+    // of them.
+    const update = this.root.updateMatrixWorld.bind(this.root);
+    this.root.updateMatrixWorld = (force?: boolean) => {
+      if (this.root.matrixWorldAutoUpdate) update(force);
+    };
     this.mixer = new THREE.AnimationMixer(body);
     for (const clip of assets.clips[who[0] as "m" | "f"]) this.actions.set(clip.name as Clip, this.mixer.clipAction(clip));
   }
